@@ -4,26 +4,27 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>我的工单 · 云账科技</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=20261128-workbench-v4" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20261129-ui-polish2" />
 </head>
-<body class="ticket-workbench-page">
+<body class="workspace-page ticket-workbench-page">
   <header class="app-header" id="app-header"></header>
 
   <main class="page ticket-workbench">
     <div class="page-head ticket-page-head">
       <div>
         <h1>我的工单</h1>
-        <p class="sub">仅展示当前账号提交的工单；如需新建，请在智能问答中描述问题并确认草稿。</p>
+        <p class="sub">仅展示当前账号提交的工单；可直接新建工单，或在智能问答中由 AI 辅助起草。</p>
       </div>
       <div class="page-head-actions">
-        <a class="btn" href="/chat">去智能问答</a>
+        <a class="btn secondary" href="/chat">去问 AI 助手</a>
+        <button type="button" class="btn" id="open-create-ticket">+ 新建工单</button>
       </div>
     </div>
 
     <div class="stat-row ticket-stat-bar" id="stat-row" role="tablist" aria-label="工单状态筛选"></div>
 
     <section class="ticket-workspace" aria-label="工单列表与详情">
-      <aside class="ticket-sidebar">
+      <aside class="ticket-sidebar" id="ticket-queue" tabindex="-1" aria-label="工单列表">
         <div class="ticket-sidebar-head">
           <div class="ticket-sidebar-title">
             <h2>工单列表</h2>
@@ -56,13 +57,80 @@
 
   <dialog id="ticket-conversation" class="ticket-chat" aria-labelledby="ticket-chat-title"></dialog>
 
-  <script src="/assets/common.js?v=20261128-workbench-v2"></script>
+  <dialog id="create-ticket-dialog" class="ticket-modal" aria-labelledby="create-ticket-title">
+    <form class="ticket-modal-shell" id="create-ticket-form">
+      <header class="ticket-modal-head">
+        <div>
+          <h2 id="create-ticket-title">新建工单</h2>
+          <p class="muted small">填写异常现象与版本信息，提交后将分配给本企业专属财务顾问处理。</p>
+        </div>
+        <button type="button" class="btn ghost sm" id="close-create-ticket" aria-label="关闭弹窗">关闭</button>
+      </header>
+      <div class="ticket-modal-body">
+        <div id="create-ticket-error" class="alert error hidden" role="alert"></div>
+        <div class="form-grid">
+          <div class="field full">
+            <label for="new-ticket-title">问题标题 *</label>
+            <input class="input" id="new-ticket-title" required maxlength="200" placeholder="例如：v2.2 批量导入费用科目提示编码重复" />
+          </div>
+          <div class="field">
+            <label for="new-ticket-category">问题分类</label>
+            <select class="select" id="new-ticket-category">
+              <option value="budget">预算控制</option>
+              <option value="invoice">数电发票</option>
+              <option value="reimbursement">费用报销</option>
+              <option value="payment">银企付款</option>
+              <option value="closing">月结总账</option>
+              <option value="import">批量导入</option>
+              <option value="permission">账号权限</option>
+              <option value="other" selected>其他</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="new-ticket-version">产品版本</label>
+            <select class="select" id="new-ticket-version">
+              <option value="v2.3">v2.3</option>
+              <option value="v2.2">v2.2</option>
+              <option value="">不确定 / 未提供</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label for="new-ticket-priority">优先级</label>
+            <select class="select" id="new-ticket-priority">
+              <option value="medium" selected>中（常规业务异常）</option>
+              <option value="high">高（阻断开票、关账或打款）</option>
+              <option value="low">低（一般优化或咨询）</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label for="new-ticket-desc">问题描述 *</label>
+            <textarea class="textarea" id="new-ticket-desc" required maxlength="2000" rows="3" placeholder="请描述操作步骤、现象及期望结果…"></textarea>
+          </div>
+          <div class="field">
+            <label for="new-ticket-error">报错信息（选填）</label>
+            <textarea class="textarea" id="new-ticket-error" maxlength="2000" rows="2" placeholder="粘贴页面报错原文或错误码…"></textarea>
+          </div>
+          <div class="field">
+            <label for="new-ticket-tried">已尝试步骤（选填）</label>
+            <textarea class="textarea" id="new-ticket-tried" maxlength="2000" rows="2" placeholder="例如：已核对模板列与科目编码…"></textarea>
+          </div>
+        </div>
+      </div>
+      <footer class="ticket-modal-foot">
+        <button type="button" class="btn secondary" id="cancel-create-ticket">取消</button>
+        <button type="submit" class="btn" id="submit-create-ticket">提交工单</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="/assets/common.js?v=20261129-role-nav"></script>
   <script>
     // 我的工单页：客户查看本人工单、回复、上传附件、确认解决。
     const user = requireAuth();
     if (user) renderNav("tickets", user);
 
-    const state = { tickets: [], currentId: null, detail: null, keyword: "" };
+    const linkedTicketId = new URLSearchParams(location.search).get("ticket_id");
+    const state = { tickets: [], currentId: linkedTicketId, detail: null, keyword: "" };
 
     el("stat-row").addEventListener("click", function (event) {
       const stat = event.target.closest(".stat");
@@ -85,7 +153,7 @@
       }
     }
 
-    async function loadTickets() {
+    async function loadTickets({ selectFromList = true } = {}) {
       const status = el("status-filter").value;
       syncTicketStatActive(status);
       el("ticket-list").innerHTML = '<div class="empty"><span class="spinner"></span> 加载中…</div>';
@@ -93,6 +161,7 @@
         const data = await api("/tickets" + (status ? "?status=" + encodeURIComponent(status) : ""));
         state.tickets = data.items || [];
         renderTicketList();
+        if (!selectFromList) return;
         if (state.tickets.length && !state.tickets.some(function (t) { return t.id === state.currentId; })) {
           state.currentId = state.tickets[0].id;
           renderTicketList();
@@ -139,12 +208,15 @@
       }).join("");
     }
 
-    el("ticket-list").addEventListener("click", function (event) {
+    el("ticket-list").addEventListener("click", async function (event) {
       const item = event.target.closest(".ticket-item");
       if (!item) return;
       state.currentId = item.dataset.id;
       renderTicketList();
-      loadDetail();
+      await loadDetail();
+      if (state.currentId === item.dataset.id && matchMedia("(max-width: 920px)").matches) {
+        el("detail-panel").scrollIntoView();
+      }
     });
 
     function statusActions(ticket) {
@@ -176,9 +248,11 @@
           '<div class="detail-hero-top">' +
             '<div class="detail-badges">' +
               '<span class="ticket-no-pill mono">' + escapeHtml(ticket.ticket_no) + "</span>" +
+              '<span class="muted small">当前状态</span>' +
               statusBadge(ticket.status) + priorityBadge(ticket.priority) +
             "</div>" +
             '<div class="detail-hero-actions">' +
+              '<a class="btn secondary sm ticket-back-to-list" href="#ticket-queue">返回列表</a>' +
               '<button type="button" class="btn secondary sm" data-refresh-ticket>刷新</button>' +
               '<button type="button" class="btn sm" data-open-conversation aria-haspopup="dialog">' +
                 (ticket.status === "closed" ? "查看对话" : "打开聊天") + (msgCount ? " (" + msgCount + ")" : "") +
@@ -303,8 +377,78 @@
 
     });
 
+    const createDialog = el("create-ticket-dialog");
+    const createForm = el("create-ticket-form");
+    const createError = el("create-ticket-error");
+    const createSubmit = el("submit-create-ticket");
+
+    el("open-create-ticket").addEventListener("click", function () {
+      createError.classList.add("hidden");
+      createDialog.showModal();
+      el("new-ticket-title").focus();
+    });
+
+    function closeCreateModal() {
+      createDialog.close();
+      el("open-create-ticket").focus();
+    }
+
+    el("close-create-ticket").addEventListener("click", closeCreateModal);
+    el("cancel-create-ticket").addEventListener("click", closeCreateModal);
+
+    createForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      createError.classList.add("hidden");
+      const title = el("new-ticket-title").value.trim();
+      const description = el("new-ticket-desc").value.trim();
+      if (!title || !description) {
+        createError.textContent = "请填写问题标题和问题描述";
+        createError.classList.remove("hidden");
+        return;
+      }
+      createSubmit.disabled = true;
+      createSubmit.textContent = "提交中…";
+      try {
+        const draft = await api("/tickets/drafts", {
+          method: "POST",
+          body: {
+            title: title,
+            description: description,
+            category: el("new-ticket-category").value,
+            product_version: el("new-ticket-version").value,
+            priority: el("new-ticket-priority").value,
+            error_message: el("new-ticket-error").value.trim(),
+            tried_steps: el("new-ticket-tried").value.trim(),
+          },
+        });
+        const confirmed = await api("/tickets/confirm", {
+          method: "POST",
+          body: { draft_id: draft.id, expected_version: draft.version },
+        });
+        const created = confirmed.ticket;
+        createForm.reset();
+        createDialog.close();
+        el("status-filter").value = "";
+        syncTicketStatActive("");
+        state.currentId = created.id;
+        await Promise.all([loadTickets(), loadCounts()]);
+        await loadDetail();
+        toast("工单已创建：" + created.ticket_no, "success");
+      } catch (err) {
+        createError.textContent = err.message || "工单创建失败";
+        createError.classList.remove("hidden");
+      } finally {
+        createSubmit.disabled = false;
+        createSubmit.textContent = "提交工单";
+      }
+    });
+
     (async function init() {
-      await Promise.all([loadTickets(), loadCounts()]);
+      await Promise.all([
+        loadTickets({ selectFromList: !linkedTicketId }),
+        loadCounts(),
+        linkedTicketId ? loadDetail() : null,
+      ]);
     })();
   </script>
 </body>

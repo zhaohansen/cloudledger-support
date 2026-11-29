@@ -4,18 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>管理后台 · 云账科技</title>
-  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20261129-ui-polish2" />
 </head>
-<body>
+<body class="workspace-page admin-workspace-page">
   <header class="app-header" id="app-header"></header>
 
   <main class="page">
     <div class="page-head">
       <div>
         <h1>管理后台</h1>
-        <p class="sub">知识库、用户、客服授权与租户管理。所有接口仅管理员可访问，后端逐请求校验角色。</p>
+        <p class="sub">维护知识库、用户、顾问授权和企业租户。</p>
       </div>
-      <a class="btn secondary" href="/agent">查看工单处理</a>
+      <a class="btn secondary" href="/agent">查看全局工单</a>
     </div>
 
     <div class="tabs" id="tabs">
@@ -185,7 +185,7 @@
     </section>
   </main>
 
-  <script src="/assets/common.js"></script>
+  <script src="/assets/common.js?v=20261129-role-nav"></script>
   <script>
     // 管理后台：知识库上传/删除/检索调试、用户管理、客服授权、租户查看。
     const user = requireAuth(["admin"]);

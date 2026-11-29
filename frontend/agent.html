@@ -4,26 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>工单处理 · 云账科技</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=20261128-workbench-v4" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20261129-ui-polish2" />
 </head>
-<body class="ticket-workbench-page">
+<body class="workspace-page ticket-workbench-page">
   <header class="app-header" id="app-header"></header>
 
   <main class="page ticket-workbench">
     <div class="page-head ticket-page-head">
       <div>
-        <h1>工单处理</h1>
-        <p class="sub">仅展示当前顾问被授权企业的工单；管理员可查看全部企业，所有操作由后端二次校验权限。</p>
+        <h1 id="agent-page-title">工单处理</h1>
+        <p class="sub" id="agent-page-sub">仅展示当前顾问被授权企业的工单；所有操作由后端二次校验权限。</p>
       </div>
       <div class="page-head-actions">
-        <a class="btn secondary" href="/chat">打开智能问答</a>
+        <a class="btn secondary" id="agent-chat-link" href="/chat">制度速查</a>
       </div>
     </div>
 
     <div class="stat-row ticket-stat-bar" id="stat-row" role="tablist" aria-label="工单状态筛选"></div>
 
     <section class="ticket-workspace" aria-label="工单队列与处理详情">
-      <aside class="ticket-sidebar">
+      <aside class="ticket-sidebar" id="ticket-queue" tabindex="-1" aria-label="工单队列">
         <div class="ticket-sidebar-head">
           <div class="ticket-sidebar-title">
             <h2>工单队列</h2>
@@ -38,17 +38,22 @@
               <option value="waiting_customer">待客户确认</option>
               <option value="closed">已关闭</option>
             </select>
-            <select class="select ticket-category-select" id="category-filter" aria-label="分类筛选">
-              <option value="">全部分类</option>
-              <option value="budget">预算控制</option>
-              <option value="invoice">数电发票</option>
-              <option value="reimbursement">费用报销</option>
-              <option value="payment">银企付款</option>
-              <option value="closing">月结总账</option>
-              <option value="import">批量导入</option>
-              <option value="permission">账号权限</option>
-              <option value="other">其他</option>
-            </select>
+            <div class="ticket-filter-row">
+              <select class="select ticket-category-select" id="tenant-filter" aria-label="企业筛选">
+                <option value="">全部企业</option>
+              </select>
+              <select class="select ticket-category-select" id="category-filter" aria-label="分类筛选">
+                <option value="">全部分类</option>
+                <option value="budget">预算控制</option>
+                <option value="invoice">数电发票</option>
+                <option value="reimbursement">费用报销</option>
+                <option value="payment">银企付款</option>
+                <option value="closing">月结总账</option>
+                <option value="import">批量导入</option>
+                <option value="permission">账号权限</option>
+                <option value="other">其他</option>
+              </select>
+            </div>
           </div>
         </div>
         <div class="ticket-list" id="ticket-list">
@@ -67,11 +72,19 @@
 
   <dialog id="ticket-conversation" class="ticket-chat" aria-labelledby="ticket-chat-title"></dialog>
 
-  <script src="/assets/common.js?v=20261128-workbench-v2"></script>
+  <script src="/assets/common.js?v=20261129-role-nav"></script>
   <script>
     // 客服工作台：授权范围内工单筛选、详情、回复、状态流转、附件下载。
     const user = requireAuth(["agent", "admin"]);
-    if (user) renderNav("agent", user);
+    if (user) {
+      renderNav("agent", user);
+      if (user.role === "admin") {
+        document.title = "全局工单 · 云账科技";
+        el("agent-page-title").textContent = "全局工单";
+        el("agent-page-sub").textContent = "展示全平台所有企业的工单，支持跨企业督办与兜底处理；所有操作由后端校验权限。";
+        el("agent-chat-link").textContent = "问答测试";
+      }
+    }
 
     const state = { tickets: [], currentId: null, keyword: "" };
 
@@ -117,13 +130,27 @@
       } catch (_err) {}
     }
 
+    async function loadTenants() {
+      try {
+        const data = await api("/tickets/tenants");
+        const items = data.items || [];
+        el("tenant-filter").innerHTML =
+          '<option value="">全部企业</option>' +
+          items.map(function (item) {
+            return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + "</option>";
+          }).join("");
+      } catch (_err) {}
+    }
+
     async function loadTickets() {
       const params = new URLSearchParams();
       const status = el("status-filter").value;
       const category = el("category-filter").value;
+      const tenantId = el("tenant-filter").value;
       syncTicketStatActive(status);
       if (status) params.set("status", status);
       if (category) params.set("category", category);
+      if (tenantId) params.set("tenant_id", tenantId);
       el("ticket-list").innerHTML = '<div class="empty"><span class="spinner"></span> 加载中…</div>';
       try {
         const data = await api("/tickets" + (params.toString() ? "?" + params.toString() : ""));
@@ -146,7 +173,14 @@
     function filteredTickets() {
       if (!state.keyword) return state.tickets;
       return state.tickets.filter(function (ticket) {
-        const text = [ticket.title, ticket.ticket_no, ticket.tenant_id, categoryLabel(ticket.category), ticket.product_version].join(" ").toLowerCase();
+        const text = [
+          ticket.title,
+          ticket.ticket_no,
+          ticket.tenant_name,
+          ticket.tenant_id,
+          categoryLabel(ticket.category),
+          ticket.product_version,
+        ].join(" ").toLowerCase();
         return text.includes(state.keyword);
       });
     }
@@ -155,10 +189,11 @@
       const visible = filteredTickets();
       el("list-count").textContent = visible.length + " 张";
       if (!visible.length) {
-        el("ticket-list").innerHTML = '<div class="empty"><strong>当前筛选下没有工单</strong>可以切换状态、分类或清空搜索词。</div>';
+        el("ticket-list").innerHTML = '<div class="empty"><strong>当前筛选下没有工单</strong>可以切换状态、企业、分类或清空搜索词。</div>';
         return;
       }
       el("ticket-list").innerHTML = visible.map(function (ticket) {
+        const tenantLabel = ticket.tenant_name || ("企业 " + (ticket.tenant_id || "").slice(0, 6));
         return '<div class="ticket-item ' + (ticket.id === state.currentId ? "active" : "") +
           '" data-id="' + escapeHtml(ticket.id) + '">' +
           '<div class="ticket-item-top"><div class="title">' + escapeHtml(ticket.title) + "</div>" +
@@ -167,19 +202,21 @@
             priorityBadge(ticket.priority) + "</div>" +
           '<div class="row2"><span>' + escapeHtml(categoryLabel(ticket.category)) + "</span>" +
             "<span>" + escapeHtml(ticket.product_version || "版本未提供") + "</span>" +
-            '<span title="' + escapeHtml(ticket.tenant_id) + '">企业 ' +
-              escapeHtml((ticket.tenant_id || "").slice(0, 6)) + "</span>" +
+            '<span title="' + escapeHtml(ticket.tenant_id) + '">' + escapeHtml(tenantLabel) + "</span>" +
             '<span class="ticket-time">' + escapeHtml(fmtTime(ticket.updated_at)) + "</span></div>" +
         "</div>";
       }).join("");
     }
 
-    el("ticket-list").addEventListener("click", function (event) {
+    el("ticket-list").addEventListener("click", async function (event) {
       const item = event.target.closest(".ticket-item");
       if (!item) return;
       state.currentId = item.dataset.id;
       renderTicketList();
-      loadDetail();
+      await loadDetail();
+      if (state.currentId === item.dataset.id && matchMedia("(max-width: 920px)").matches) {
+        el("detail-body").closest(".ticket-detail-pane").scrollIntoView();
+      }
     });
 
     function statusActions(ticket) {
@@ -219,9 +256,11 @@
           '<div class="detail-hero-top">' +
             '<div class="detail-badges">' +
               '<span class="ticket-no-pill mono">' + escapeHtml(ticket.ticket_no) + "</span>" +
+              '<span class="muted small">当前状态</span>' +
               statusBadge(ticket.status) + priorityBadge(ticket.priority) +
             "</div>" +
             '<div class="detail-hero-actions">' +
+              '<a class="btn secondary sm ticket-back-to-list" href="#ticket-queue">返回列表</a>' +
               '<button type="button" class="btn sm" data-open-conversation aria-haspopup="dialog">' +
                 (ticket.status === "closed" ? "查看对话" : "回复客户") + (msgCount ? " (" + msgCount + ")" : "") +
               "</button>" +
@@ -229,7 +268,7 @@
           "</div>" +
           '<h2 class="detail-title">' + escapeHtml(ticket.title) + "</h2>" +
           '<dl class="detail-meta-grid">' +
-            '<div><dt>企业 ID</dt><dd class="mono">' + escapeHtml(ticket.tenant_id) + "</dd></div>" +
+            '<div><dt>所属企业</dt><dd title="' + escapeHtml(ticket.tenant_id) + '">' + escapeHtml(ticket.tenant_name || ticket.tenant_id) + "</dd></div>" +
             "<div><dt>问题分类</dt><dd>" + escapeHtml(categoryLabel(ticket.category)) + "</dd></div>" +
             "<div><dt>产品版本</dt><dd>" + escapeHtml(ticket.product_version || "未提供") + "</dd></div>" +
             "<div><dt>创建时间</dt><dd>" + escapeHtml(fmtTime(ticket.created_at)) + "</dd></div>" +
@@ -280,6 +319,7 @@
     );
 
     el("status-filter").addEventListener("change", loadTickets);
+    el("tenant-filter").addEventListener("change", loadTickets);
     el("category-filter").addEventListener("change", loadTickets);
 
     el("detail-body").addEventListener("click", async function (event) {
@@ -334,7 +374,7 @@
     });
 
     (async function init() {
-      await Promise.all([loadTickets(), loadCounts()]);
+      await Promise.all([loadTenants(), loadTickets(), loadCounts()]);
     })();
   </script>
 </body>

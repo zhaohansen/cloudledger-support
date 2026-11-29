@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.deps import UserContext
 from app.logging_config import get_logger
 from app.models import (
+    Tenant,
     Ticket,
     TicketAttachment,
     TicketDraft,
@@ -25,6 +26,7 @@ from app.models import (
     TicketSequence,
 )
 from app.services.permissions import (
+    allowed_kb_tenant_ids,
     can_view_ticket,
     ensure_can_view_ticket,
     ticket_visibility_clause,
@@ -87,7 +89,7 @@ def serialize_draft(draft: TicketDraft) -> dict:
     }
 
 
-def serialize_ticket(ticket: Ticket) -> dict:
+def serialize_ticket(ticket: Ticket, *, tenant_name: str | None = None) -> dict:
     return {
         "id": ticket.id,
         "ticket_no": ticket.ticket_no,
@@ -100,12 +102,38 @@ def serialize_ticket(ticket: Ticket) -> dict:
         "priority": ticket.priority,
         "status": ticket.status,
         "tenant_id": ticket.tenant_id,
+        "tenant_name": tenant_name or "",
         "created_by": ticket.created_by,
         "assigned_to": ticket.assigned_to,
         "created_at": ticket.created_at.isoformat() if ticket.created_at else None,
         "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,
         "closed_at": ticket.closed_at.isoformat() if ticket.closed_at else None,
     }
+
+
+async def tenant_name_map(db: AsyncSession, tenant_ids: list[str]) -> dict[str, str]:
+    unique_ids = [tid for tid in dict.fromkeys(tenant_ids) if tid]
+    if not unique_ids:
+        return {}
+    rows = (
+        await db.execute(select(Tenant.id, Tenant.name).where(Tenant.id.in_(unique_ids)))
+    ).all()
+    return {tid: name for tid, name in rows}
+
+
+async def list_visible_tenants(db: AsyncSession, user: UserContext) -> list[dict]:
+    """返回当前用户工单可见范围内的客户企业列表，供前端企业筛选下拉框使用。"""
+    allowed_ids = await allowed_kb_tenant_ids(db, user)
+    if not allowed_ids:
+        return []
+    rows = (
+        await db.execute(
+            select(Tenant)
+            .where(Tenant.id.in_(allowed_ids), Tenant.is_platform.is_(False))
+            .order_by(Tenant.name.asc())
+        )
+    ).scalars().all()
+    return [{"id": t.id, "name": t.name, "code": t.code} for t in rows]
 
 
 def serialize_message(message: TicketMessage) -> dict:
@@ -517,6 +545,7 @@ async def list_tickets(
     *,
     status_filter: str | None = None,
     category: str | None = None,
+    tenant_id: str | None = None,
     limit: int = 50,
 ) -> list[Ticket]:
     stmt = select(Ticket).order_by(Ticket.created_at.desc()).limit(limit)
@@ -525,6 +554,8 @@ async def list_tickets(
         stmt = stmt.where(Ticket.status == status_filter)
     if category:
         stmt = stmt.where(Ticket.category == category)
+    if tenant_id:
+        stmt = stmt.where(Ticket.tenant_id == tenant_id)
     return list((await db.execute(stmt)).scalars().all())
 
 
@@ -566,7 +597,8 @@ async def get_ticket_detail(db: AsyncSession, user: UserContext, ticket: Ticket)
         )
     ).scalars().all()
 
-    data = serialize_ticket(ticket)
+    tenant = await db.get(Tenant, ticket.tenant_id)
+    data = serialize_ticket(ticket, tenant_name=tenant.name if tenant else None)
     data["messages"] = [serialize_message(m) for m in messages]
     data["events"] = [
         {

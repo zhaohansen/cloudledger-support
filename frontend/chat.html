@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>智能问答 · 云账科技</title>
-  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20261129-ui-polish2" />
   <style>
     .web-toggle {
       display: inline-flex;
@@ -22,7 +22,8 @@
       flex: none;
       transition: all .15s ease;
     }
-    .web-toggle input { display: none; }
+    .web-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary); }
+    .web-toggle:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
     .web-toggle.active {
       border-color: #2563eb;
       background: #eff6ff;
@@ -50,17 +51,19 @@
       transition: all .15s ease;
     }
     .session-item:hover .session-del,
-    .session-item.active .session-del { opacity: 1; }
+    .session-item.active .session-del,
+    .session-item:focus-within .session-del { opacity: 1; }
     .session-del:hover { background: #fee2e2; color: #dc2626; }
   </style>
 </head>
-<body>
+<body class="workspace-page chat-workspace-page">
   <header class="app-header" id="app-header"></header>
 
   <main class="chat-layout">
-    <aside class="session-panel">
+    <aside class="session-panel" aria-label="会话历史">
       <div class="session-head">
-        <button class="btn secondary" id="new-session-btn" style="width: 100%">＋ 新建会话</button>
+        <h2 class="session-heading">会话历史</h2>
+        <button class="btn secondary" id="new-session-btn" type="button">＋ 新建会话</button>
       </div>
       <div class="session-list" id="session-list">
         <div class="empty small">暂无会话</div>
@@ -77,33 +80,43 @@
         </select>
         <label class="web-toggle" id="web-toggle-label" title="开启后将调用 Tavily / MCP 联网搜索补充公开财税政策（绝不上传租户私有文档）">
           <input type="checkbox" id="web-search-toggle" />
-          <span>🌐 联网搜索</span>
+          <span>联网搜索</span>
         </label>
         <span class="loading hidden" id="sending-flag"><span class="spinner"></span><span id="sending-text">正在生成回答</span></span>
       </div>
 
       <button class="btn secondary hidden" id="older-messages" type="button">加载更早的消息</button>
-      <div class="messages" id="messages">
-        <div class="empty"><span class="spinner"></span> 加载中…</div>
+      <div class="chat-history">
+        <div class="messages" id="messages" tabindex="0" aria-label="对话消息">
+          <div class="empty"><span class="spinner"></span> 加载中…</div>
+        </div>
+        <button class="btn secondary sm chat-latest" id="chat-latest" type="button" aria-controls="messages" hidden>↓ 回到最新消息</button>
       </div>
 
       <form class="composer" id="composer">
         <div class="composer-box">
-          <textarea id="message-input" rows="2" maxlength="2000" placeholder="描述你的问题；需要报障时请说明版本、操作步骤和报错信息，Enter 发送，Shift+Enter 换行"></textarea>
+          <textarea id="message-input" aria-label="输入问题" rows="2" maxlength="2000" placeholder="描述你的问题，报障时可附上产品版本和报错信息"></textarea>
           <button class="btn" id="send-btn" type="submit">发送</button>
           <button class="btn secondary hidden" id="stop-btn" type="button">停止</button>
         </div>
-        <div class="hint">回答只依据当前账号有权访问的资料；证据不足时会说明并追问，不会编造来源。</div>
+        <div class="hint">Enter 发送 · Shift + Enter 换行</div>
       </form>
     </section>
   </main>
 
-  <script src="/assets/common.js"></script>
+  <script src="/assets/common.js?v=20261129-role-nav"></script>
   <script>
     // 聊天页：会话列表、历史消息、发送消息、引用折叠、工单草稿编辑与确认。
     const user = requireAuth();
+    const CHAT_DEFAULT_TITLE = user && user.role === "agent"
+      ? "制度速查"
+      : user && user.role === "admin"
+        ? "问答测试"
+        : "智能问答";
     if (user) {
       renderNav("chat", user);
+      document.title = CHAT_DEFAULT_TITLE + " · 云账科技";
+      el("chat-title").textContent = CHAT_DEFAULT_TITLE;
     }
 
     const state = {
@@ -125,6 +138,7 @@
     const sendingFlag = el("sending-flag");
     const sendingText = el("sending-text");
     const olderMessagesBtn = el("older-messages");
+    const latestMessageBtn = el("chat-latest");
 
     const STAGE_LABELS = {
       retrieving: "正在检索资料…",
@@ -159,14 +173,27 @@
     }
 
     function scrollToBottom() {
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+      messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: "instant" });
     }
+
+    function syncLatestMessageButton() {
+      latestMessageBtn.hidden = !messagesEl.querySelector(".message") || isNearBottom();
+    }
+
+    messagesEl.addEventListener("scroll", syncLatestMessageButton, { passive: true });
+    new ResizeObserver(syncLatestMessageButton).observe(messagesEl);
+    new MutationObserver(syncLatestMessageButton).observe(messagesEl, { childList: true, subtree: true });
+    latestMessageBtn.addEventListener("click", function () {
+      scrollToBottom();
+      messagesEl.focus({ preventScroll: true });
+      syncLatestMessageButton();
+    });
 
     function emptyState(html) {
       messagesEl.innerHTML = '<div class="empty">' + html + "</div>";
     }
 
-    // 空会话欢迎页：示例问题卡片，点击直接发送
+    // 示例先填入输入框，便于用户调整后再发送。
     const SUGGESTIONS = [
       { tag: "预算控制", text: "v2.2 报销单保存草稿后为什么部门可用预算被冻结？" },
       { tag: "数电发票", text: "数电发票提示已被报销单占用怎么处理？" },
@@ -177,9 +204,10 @@
     function welcomeState(title) {
       messagesEl.innerHTML =
         '<div class="suggest-wrap">' +
-          '<div class="suggest-icon">AI</div>' +
-          "<h2>" + escapeHtml(title || "有什么可以帮你？") + "</h2>" +
-          "<p>基于产品资料回答，附带可追溯的引用；需要时可直接生成工单草稿。</p>" +
+          '<div class="suggest-intro">' +
+            "<h2>" + escapeHtml(title || "你想查询什么？") + "</h2>" +
+            "<p>查询财税费控资料，或描述故障生成工单草稿。点击示例可填入输入框。</p>" +
+          "</div>" +
           '<div class="suggest-grid">' +
             SUGGESTIONS.map(function (item) {
               return '<button type="button" class="suggest-chip" data-suggest="' + escapeHtml(item.text) + '">' +
@@ -194,7 +222,7 @@
       if (!chip || state.sending) return;
       inputEl.value = chip.dataset.suggest;
       autoGrow();
-      sendMessage();
+      inputEl.focus();
     });
 
     // 输入框随内容自动增高（上限由 CSS max-height 控制）
@@ -237,12 +265,12 @@
           if (state.currentId === delId) {
             if (state.sessions.length) {
               state.currentId = state.sessions[0].id;
-              el("chat-title").textContent = state.sessions[0].title || "智能问答";
+              el("chat-title").textContent = state.sessions[0].title || CHAT_DEFAULT_TITLE;
               renderSessions();
               await loadMessages();
             } else {
               state.currentId = null;
-              el("chat-title").textContent = "智能问答";
+              el("chat-title").textContent = CHAT_DEFAULT_TITLE;
               renderSessions();
               welcomeState("会话已清空，发送问题即可自动开始新会话");
             }
@@ -260,7 +288,7 @@
       const session = state.sessions.find((s) => s.id === item.dataset.id);
       if (!session) return;
       state.currentId = session.id;
-      el("chat-title").textContent = session.title || "智能问答";
+      el("chat-title").textContent = session.title || CHAT_DEFAULT_TITLE;
       renderSessions();
       loadMessages();
     });
@@ -275,7 +303,7 @@
       state.sessions.unshift(data);
       renderSessions();
       el("chat-title").textContent = data.title;
-      welcomeState("新会话已创建，有什么可以帮你？");
+      welcomeState();
       inputEl.focus();
     }
 
@@ -327,13 +355,15 @@
         '<div class="citation-list">' + citations.map(citationHtml).join("") + "</div></details>";
     }
 
-    function ticketResultHtml(ticket) {
+    function ticketResultHtml(ticket, alreadyCreated = false) {
       if (!ticket) return "";
+      const detailUrl = ticket.id ? "/tickets?ticket_id=" + encodeURIComponent(ticket.id) : "/tickets";
+      const label = alreadyCreated ? "工单已存在" : "工单已创建";
       return '<div class="ticket-result">' +
-        '<div>工单已创建：<span class="no">' + escapeHtml(ticket.ticket_no || "") + "</span> " +
+        '<div>' + label + '：<span class="no">' + escapeHtml(ticket.ticket_no || "") + "</span> " +
         statusBadge(ticket.status || "pending") + "</div>" +
         '<div class="small muted" style="margin-top:4px">' + escapeHtml(ticket.title || "") + "</div>" +
-        '<div style="margin-top:8px"><a class="btn secondary sm" href="/tickets">前往我的工单查看</a></div>' +
+        '<div style="margin-top:8px"><a class="btn secondary sm" href="' + detailUrl + '">查看这张工单</a></div>' +
       "</div>";
     }
 
@@ -716,8 +746,8 @@
           body: { draft_id: draftId, expected_version: Number(card.dataset.version) },
         });
         const ticket = result && result.ticket ? result.ticket : result;
-        card.outerHTML = ticketResultHtml(ticket);
-        toast("工单创建成功：" + (ticket.ticket_no || ""), "success");
+        card.outerHTML = ticketResultHtml(ticket, result.already_created);
+        toast((result.already_created ? "工单已存在：" : "工单创建成功：") + (ticket.ticket_no || ""), "success");
       } catch (err) {
         msg.textContent = err.message + (err.requestId ? "（request_id: " + err.requestId + "）" : "");
         toast(err.message, "error");
@@ -732,7 +762,7 @@
     });
 
     inputEl.addEventListener("keydown", function (event) {
-      if (event.key === "Enter" && !event.shiftKey) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         sendMessage();
       }
@@ -743,7 +773,7 @@
         await loadSessions();
         if (state.sessions.length) {
           state.currentId = state.sessions[0].id;
-          el("chat-title").textContent = state.sessions[0].title || "智能问答";
+          el("chat-title").textContent = state.sessions[0].title || CHAT_DEFAULT_TITLE;
           renderSessions();
           await loadMessages();
         } else {

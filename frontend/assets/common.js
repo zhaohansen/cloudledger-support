@@ -145,7 +145,9 @@ function escapeHtml(value) {
 
 function fmtTime(iso) {
   if (!iso) return "-";
-  const date = new Date(iso);
+  // SQLite 读回 UTC 时间时可能丢失时区标记，补上 Z 再换算为浏览器本地时间。
+  const withoutZone = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
+  const date = new Date(withoutZone.test(iso) ? iso + "Z" : iso);
   if (Number.isNaN(date.getTime())) return iso;
   const pad = (n) => String(n).padStart(2, "0");
   return (
@@ -202,7 +204,8 @@ function ticketProgressHtml(status) {
   const currentIdx = Math.max(0, steps.findIndex(function (s) { return s.key === status; }));
   return '<ol class="ticket-stepper" aria-label="处理进度">' + steps.map(function (step, idx) {
     const cls = idx < currentIdx ? "is-done" : idx === currentIdx ? "is-current" : "";
-    return '<li class="' + cls + '"><span class="step-num">' + (idx < currentIdx ? "✓" : (idx + 1)) +
+    const current = idx === currentIdx ? ' aria-current="step"' : "";
+    return '<li class="' + cls + '"' + current + '><span class="step-num">' + (idx < currentIdx ? "✓" : (idx + 1)) +
       '</span><span class="step-text">' + step.label + "</span></li>";
   }).join("") + "</ol>";
 }
@@ -436,7 +439,8 @@ function _formatEventNote(note) {
 
 function ticketEventsHtml(events) {
   if (!events || !events.length) return '<div class="muted small">暂无流转记录</div>';
-  return '<ul class="event-list">' + events.map(function (item) {
+  // 接口按时间升序返回，详情页展示时把最新记录放在最上方。
+  return '<ul class="event-list">' + events.slice().reverse().map(function (item) {
     const from = item.from_status ? (STATUS_LABELS[item.from_status] || item.from_status) : "";
     const to = item.to_status ? (STATUS_LABELS[item.to_status] || item.to_status) : "";
     const flow = from && to && from !== to ? from + " → " + to : (to || "记录");
@@ -478,25 +482,25 @@ function renderNav(active, user) {
   const header = document.getElementById("app-header");
   if (!header) return;
   const links = [];
-  if (user.role === "customer" || user.role === "admin" || user.role === "agent") {
-    links.push({ href: "/chat", label: "智能问答", key: "chat" });
-  }
-  if (user.role === "customer") {
-    links.push({ href: "/tickets", label: "我的工单", key: "tickets" });
-  }
-  if (user.role === "agent" || user.role === "admin") {
-    links.push({ href: "/agent", label: "工单处理", key: "agent" });
-  }
   if (user.role === "admin") {
     links.push({ href: "/admin", label: "管理后台", key: "admin" });
+    links.push({ href: "/agent", label: "全局工单", key: "agent" });
+    links.push({ href: "/chat", label: "问答测试", key: "chat" });
+  } else if (user.role === "agent") {
+    links.push({ href: "/chat", label: "制度速查", key: "chat" });
+    links.push({ href: "/agent", label: "工单处理", key: "agent" });
+  } else if (user.role === "customer") {
+    links.push({ href: "/chat", label: "智能问答", key: "chat" });
+    links.push({ href: "/tickets", label: "我的工单", key: "tickets" });
   }
   header.innerHTML =
     '<a class="brand" href="' + homeFor(user.role) + '">' +
-      '<span class="brand-mark">云</span><span>云账科技 · 财税费控支持</span>' +
+      '<span class="brand-mark" aria-hidden="true">云</span>' +
+      '<span class="workspace-brand"><strong>CloudLedger</strong><small>云账科技 · 财税费控支持</small></span>' +
     "</a>" +
-    '<nav class="nav-links">' +
+    '<nav class="nav-links" aria-label="主导航">' +
       links.map((item) =>
-        '<a href="' + item.href + '" class="' + (active === item.key ? "active" : "") + '">' + item.label + "</a>"
+        '<a href="' + item.href + '"' + (active === item.key ? ' class="active" aria-current="page"' : "") + '>' + item.label + "</a>"
       ).join("") +
     "</nav>" +
     '<div class="user-box">' +

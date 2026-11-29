@@ -215,3 +215,64 @@ async def test_reply_draft_is_advisor_only_and_does_not_send_message(client, mon
     response = await client.post(path + "/reply-draft", headers=advisor)
     assert response.json()["draft"] == ""
     assert response.json()["message"] == "暂无可用资料"
+
+
+async def test_manual_draft_creation_and_confirm_flow(client):
+    customer = auth(await token_for("customer_a"))
+    unique = uuid.uuid4().hex[:8]
+    created_draft = await client.post(
+        "/api/tickets/drafts",
+        headers=customer,
+        json={
+            "title": "手动新建工单测试 " + unique,
+            "description": "财务导入模板报错需要协助 " + unique,
+            "category": "import",
+            "product_version": "v2.3",
+            "priority": "high",
+            "error_message": "编码重复",
+            "tried_steps": "已核对 Excel 模板",
+        },
+    )
+    assert created_draft.status_code == 200, created_draft.text
+    draft = created_draft.json()
+    assert draft["version"] == 1
+    confirmed = await client.post(
+        "/api/tickets/confirm",
+        headers=customer,
+        json={"draft_id": draft["id"], "expected_version": draft["version"]},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    ticket = confirmed.json()["ticket"]
+    assert ticket["title"] == "手动新建工单测试 " + unique
+    assert ticket["category"] == "import"
+    assert ticket["priority"] == "high"
+
+
+async def test_ticket_tenant_filter_and_isolation(client):
+    """按企业筛选返回企业名称，且客服传入未授权企业 ID 不会越权。"""
+    admin = auth(await token_for("admin"))
+    agent1 = auth(await token_for("agent1"))
+
+    admin_tenants = (await client.get("/api/tickets/tenants", headers=admin)).json()["items"]
+    agent1_tenants = (await client.get("/api/tickets/tenants", headers=agent1)).json()["items"]
+    assert len(admin_tenants) >= 2
+    assert len(agent1_tenants) == 1
+
+    granted_tenant = agent1_tenants[0]
+    other_tenant = next(t for t in admin_tenants if t["id"] != granted_tenant["id"])
+
+    filtered = (
+        await client.get(f"/api/tickets?tenant_id={granted_tenant['id']}", headers=admin)
+    ).json()["items"]
+    assert filtered
+    assert all(item["tenant_id"] == granted_tenant["id"] for item in filtered)
+    assert all(item["tenant_name"] == granted_tenant["name"] for item in filtered)
+
+    detail = (await client.get(f"/api/tickets/{filtered[0]['id']}", headers=admin)).json()
+    assert detail["tenant_name"] == granted_tenant["name"]
+
+    # agent1 尝试按未授权企业 ID 筛选必须返回空列表
+    cross = (
+        await client.get(f"/api/tickets?tenant_id={other_tenant['id']}", headers=agent1)
+    ).json()["items"]
+    assert cross == []

@@ -25,6 +25,16 @@ settings = get_settings()
 ATTACHMENT_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".log", ".csv"}
 
 
+class DraftCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str = Field(..., min_length=1, max_length=2000)
+    product_version: str = Field("", max_length=32)
+    error_message: str = Field("", max_length=2000)
+    tried_steps: str = Field("", max_length=2000)
+    category: str = Field("other", max_length=32)
+    priority: str = Field("medium", max_length=16)
+
+
 class DraftUpdateRequest(BaseModel):
     title: str | None = Field(None, max_length=200)
     description: str | None = Field(None, max_length=2000)
@@ -63,11 +73,29 @@ class SupplementRequest(BaseModel):
 async def list_tickets(
     status: str | None = None,
     category: str | None = None,
+    tenant_id: str | None = None,
     user: UserContext = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = await ticket_service.list_tickets(db, user, status_filter=status, category=category)
-    return {"items": [ticket_service.serialize_ticket(t) for t in rows]}
+    rows = await ticket_service.list_tickets(
+        db, user, status_filter=status, category=category, tenant_id=tenant_id
+    )
+    names = await ticket_service.tenant_name_map(db, [t.tenant_id for t in rows])
+    return {
+        "items": [
+            ticket_service.serialize_ticket(t, tenant_name=names.get(t.tenant_id))
+            for t in rows
+        ]
+    }
+
+
+@router.get("/tenants")
+async def list_ticket_tenants(
+    user: UserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回当前用户有权查看的客户企业列表，用于工单页按企业筛选。"""
+    return {"items": await ticket_service.list_visible_tenants(db, user)}
 
 
 @router.get("/counts")
@@ -79,6 +107,37 @@ async def counts(
 
 
 # ── 草稿相关路由必须放在 /{ticket_id} 之前，避免 "drafts" 被当成工单 ID ──
+@router.post("/drafts")
+async def create_draft(
+    req: DraftCreateRequest,
+    user: UserContext = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """工单页手动新建时先生成草稿，再复用 /confirm 的版本校验与并发幂等建单链路。"""
+    title = req.title.strip()
+    description = req.description.strip()
+    if not title or not description:
+        raise HTTPException(status_code=422, detail="标题和问题描述不能为空")
+    category = req.category if req.category in {
+        "budget", "invoice", "reimbursement", "payment", "closing", "import", "permission", "other"
+    } else "other"
+    priority = req.priority if req.priority in {"high", "medium", "low"} else "medium"
+    draft = await ticket_service.get_or_create_draft(
+        db,
+        user,
+        session_id=None,
+        title=title,
+        description=description,
+        product_version=req.product_version.strip(),
+        error_message=req.error_message.strip(),
+        tried_steps=req.tried_steps.strip(),
+        category=category,
+        priority=priority,
+    )
+    await db.commit()
+    return ticket_service.serialize_draft(draft)
+
+
 @router.get("/drafts/{draft_id}")
 async def get_draft(
     draft_id: str,
