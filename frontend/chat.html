@@ -55,6 +55,7 @@
     .session-item:focus-within .session-del { opacity: 1; }
     .session-del:hover { background: #fee2e2; color: #dc2626; }
   </style>
+  <link rel="stylesheet" href="/assets/workspace.css?v=1212" />
 </head>
 <body class="workspace-page chat-workspace-page">
   <header class="app-header" id="app-header"></header>
@@ -104,7 +105,7 @@
     </section>
   </main>
 
-  <script src="/assets/common.js?v=20261129-role-nav"></script>
+  <script src="/assets/common.js?v=1212-workspace"></script>
   <script>
     // 聊天页：会话列表、历史消息、发送消息、引用折叠、工单草稿编辑与确认。
     const user = requireAuth();
@@ -198,15 +199,15 @@
       { tag: "预算控制", text: "v2.2 报销单保存草稿后为什么部门可用预算被冻结？" },
       { tag: "数电发票", text: "数电发票提示已被报销单占用怎么处理？" },
       { tag: "反审核", text: "差旅报销单经财务复核后还能退回修改吗？" },
-      { tag: "受控建单", text: "转人工。v2.3 报销超预算生成追加单后额度仍未生效，已刷新页面" },
+      { tag: "转交顾问", text: "转人工。v2.3 报销超预算生成追加单后额度仍未生效，已刷新页面" },
     ];
 
     function welcomeState(title) {
       messagesEl.innerHTML =
         '<div class="suggest-wrap">' +
           '<div class="suggest-intro">' +
-            "<h2>" + escapeHtml(title || "你想查询什么？") + "</h2>" +
-            "<p>查询财税费控资料，或描述故障生成工单草稿。点击示例可填入输入框。</p>" +
+            "<h2>" + escapeHtml(title || "今天想了解哪项财税业务？") + "</h2>" +
+            "<p>选择常见问题，或直接输入你的问题。</p>" +
           "</div>" +
           '<div class="suggest-grid">' +
             SUGGESTIONS.map(function (item) {

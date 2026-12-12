@@ -26,14 +26,6 @@ const CATEGORY_LABELS = {
 const PRIORITY_LABELS = { high: "高", medium: "中", low: "低" };
 const ROLE_LABELS = { customer: "客户", agent: "财务顾问", admin: "管理员" };
 
-const DEMO_ACCOUNTS = [
-  { username: "customer_a", password: "Customer@123456", label: "客户 · 华辰智造" },
-  { username: "customer_b", password: "Customer@123456", label: "客户 · 星海文化" },
-  { username: "agent1", password: "Agent@123456", label: "顾问 · 华辰智造" },
-  { username: "agent2", password: "Agent@123456", label: "顾问 · 星海文化" },
-  { username: "admin", password: "Admin@123456", label: "管理员" },
-];
-
 function getToken() {
   return localStorage.getItem(TOKEN_KEY) || "";
 }
@@ -493,14 +485,23 @@ function renderNav(active, user) {
     links.push({ href: "/chat", label: "智能问答", key: "chat" });
     links.push({ href: "/tickets", label: "我的工单", key: "tickets" });
   }
+  const navIcon = key => {
+    const paths = {
+      chat:"M4 4h16v13H9l-5 4z M8 9h8 M8 13h5",
+      tickets:"M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h3",
+      agent:"M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v2h4v-2",
+      admin:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"
+    };
+    return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[key]+'"/></svg>';
+  };
   header.innerHTML =
     '<a class="brand" href="' + homeFor(user.role) + '">' +
-      '<span class="brand-mark" aria-hidden="true">云</span>' +
-      '<span class="workspace-brand"><strong>CloudLedger</strong><small>云账科技 · 财税费控支持</small></span>' +
+      '<span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#6ee6c6"/><path d="M9 14 20 8l11 6-11 6zm0 6 11 6 11-6M9 26l11 6 11-6" fill="none" stroke="#092635" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg></span>' +
+      '<span class="workspace-brand"><strong>CloudLedger</strong><small>云账科技</small></span>' +
     "</a>" +
     '<nav class="nav-links" aria-label="主导航">' +
       links.map((item) =>
-        '<a href="' + item.href + '"' + (active === item.key ? ' class="active" aria-current="page"' : "") + '>' + item.label + "</a>"
+        '<a href="' + item.href + '"' + (active === item.key ? ' class="active" aria-current="page"' : "") + '>' + navIcon(item.key) + item.label + "</a>"
       ).join("") +
     "</nav>" +
     '<div class="user-box">' +

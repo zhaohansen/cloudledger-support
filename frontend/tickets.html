@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>我的工单 · 云账科技</title>
   <link rel="stylesheet" href="/assets/styles.css?v=20261129-ui-polish2" />
+  <link rel="stylesheet" href="/assets/workspace.css?v=1212" />
 </head>
 <body class="workspace-page ticket-workbench-page">
   <header class="app-header" id="app-header"></header>
@@ -13,10 +14,10 @@
     <div class="page-head ticket-page-head">
       <div>
         <h1>我的工单</h1>
-        <p class="sub">仅展示当前账号提交的工单；可直接新建工单，或在智能问答中由 AI 辅助起草。</p>
+        <p class="sub">查看处理进度，补充材料或提交新问题。</p>
       </div>
       <div class="page-head-actions">
-        <a class="btn secondary" href="/chat">去问 AI 助手</a>
+        <a class="btn secondary" href="/chat">智能问答</a>
         <button type="button" class="btn" id="open-create-ticket">+ 新建工单</button>
       </div>
     </div>
@@ -123,7 +124,7 @@
     </form>
   </dialog>
 
-  <script src="/assets/common.js?v=20261129-role-nav"></script>
+  <script src="/assets/common.js?v=1212-workspace"></script>
   <script>
     // 我的工单页：客户查看本人工单、回复、上传附件、确认解决。
     const user = requireAuth();

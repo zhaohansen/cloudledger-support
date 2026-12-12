@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -142,8 +142,32 @@ def _page(name: str):
 
 
 @app.get("/login", include_in_schema=False)
-async def login_page():
-    return _page("login.html")
+async def login_page(request: Request):
+    # Only the local interview database may offer the public sample credentials.
+    from sqlalchemy.engine import make_url
+    host = request.headers.get("host", "").split(":")[0]
+    if (settings.app_env != "local" or settings.app_host != "127.0.0.1"
+            or host not in {"127.0.0.1", "localhost"}
+            or not request.client or request.client.host != "127.0.0.1"
+            or not settings.is_sqlite
+            or Path(make_url(settings.database_url).database or "").resolve()
+            != (BASE_DIR / "data/interview/demo.db").resolve()):
+        return _page("login.html")
+
+    import json
+    from scripts.seed_demo import DEMO_PASSWORD_ADMIN, DEMO_PASSWORD_AGENT, DEMO_PASSWORD_CUSTOMER
+    samples = {
+        "customer_a": DEMO_PASSWORD_CUSTOMER,
+        "customer_a2": DEMO_PASSWORD_CUSTOMER,
+        "customer_b": DEMO_PASSWORD_CUSTOMER,
+        "agent1": DEMO_PASSWORD_AGENT,
+        "admin": DEMO_PASSWORD_ADMIN,
+    }
+    page = (FRONTEND_DIR / "login.html").read_text(encoding="utf-8")
+    values = json.dumps(samples).replace("<", r"\u003c")
+    return Response(page.replace("/*LOCAL_SAMPLES*/{}", values),
+                    media_type="text/html", headers={"Cache-Control": "no-store",
+                    "Content-Security-Policy": "frame-ancestors 'none'"})
 
 
 @app.get("/chat", include_in_schema=False)
@@ -168,4 +192,4 @@ async def admin_page():
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
-    return JSONResponse(status_code=204, content=None)
+    return Response(status_code=204)

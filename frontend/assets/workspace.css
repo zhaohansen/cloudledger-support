@@ -1,0 +1,64 @@
+/* Shared CloudLedger workspace */
+body.workspace-page{
+ --primary:#00786d;--primary-dark:#005f58;--primary-soft:#e2f6ef;--text:#102e38;--text-2:#304e56;--text-3:#59727a;
+ --workspace-line:#d9e5e5;--workspace-shadow:0 4px 16px #16393808;--border:#d4e1e2;
+ background:#f2f6f6;color:var(--text)
+}
+.workspace-page .app-header{background:#092635;box-shadow:none;border:0}
+.workspace-page .brand-mark{background:none;box-shadow:none;padding:0}
+.brand-mark svg{width:100%;height:100%}
+.workspace-page .workspace-brand small,.workspace-page .user-role{color:#b4d0d4}
+.workspace-page .nav-links a{display:flex;align-items:center;gap:9px}
+.nav-links svg{width:19px;height:19px;flex:none}
+.workspace-page .nav-links a.active{background:#15484e;color:#98f1d7;box-shadow:none}
+.workspace-page .user-box{background:transparent;border:0}
+.workspace-page .btn:not(.secondary,.danger,.ghost,.warning):not(:disabled){background:#00786d;color:white;border-color:#00786d;box-shadow:none}
+.workspace-page .btn:not(.secondary,.danger,.ghost,.warning):not(:disabled):hover{background:#006058}
+.workspace-page .btn.secondary:not(#logout-btn){color:#145b58;background:white;border:1px solid #c9dcdc;box-shadow:none}
+.workspace-page :is(.input,.select,textarea):focus,.workspace-page .composer-box:focus-within{border-color:#008a78;box-shadow:0 0 0 3px #008a7817}
+.workspace-page .page-head h1{font-size:26px;letter-spacing:.02em;color:#10343c}
+.workspace-page .ticket-stat-bar .stat{border-radius:12px;border:1px solid var(--workspace-line);box-shadow:none;background:white}
+.workspace-page .ticket-stat-bar .stat:is([data-status=""],[data-status="processing"]){--stat-color:#09827a}
+.workspace-page .ticket-stat-bar .stat.active{background:#ddf4ed;color:#00594d;border-color:#89c9bb;box-shadow:none}
+.workspace-page .ticket-stat-bar .stat.active *{color:#00594d}
+.workspace-page :is(.ticket-workspace,.session-panel,.chat-panel,.card){border-radius:16px;box-shadow:var(--workspace-shadow);border-color:var(--workspace-line)}
+.workspace-page :is(.ticket-sidebar,.ticket-sidebar-head,.session-panel){background:#f9fcfb}
+.workspace-page .ticket-sidebar .ticket-item.active,.workspace-page .session-item.active{background:#e3f5ef;border-color:#a4d7ca;box-shadow:inset 3px 0 #008271}
+.workspace-page .ticket-stepper li.is-current,.workspace-page .ticket-no-pill,.workspace-page .tab.active,.workspace-page .web-toggle.active{color:#006458;background:#e1f5ed;border-color:#99d3c6}
+.workspace-page .ticket-stepper li.is-current .step-num{background:#00786d;color:white;border-color:#00786d;box-shadow:none}
+.workspace-page .ticket-chat-entry{background:#f0faf7;border-color:#b8dbd0;color:#086658}
+.workspace-page .messages{background:#fff}
+.workspace-page .message.user .bubble{background:#dff6ef;color:#103e38;border-color:#b2ded2}
+.workspace-page .suggest-wrap{max-width:730px;margin:auto}
+.workspace-page .suggest-intro{padding:18px 0;background:none;border:none;box-shadow:none}
+.workspace-page .suggest-intro:after{display:none}
+.workspace-page .suggest-intro h2{color:#10343c;font-size:clamp(21px,2.2vw,30px)}
+.workspace-page .suggest-intro p{color:#567378}
+.workspace-page .suggest-chip{background:#f7fbfa;border:1px solid #d3e7e1;box-shadow:none;border-radius:14px;padding:18px;color:#28434c}
+.workspace-page .suggest-chip:hover{background:#eaf8f2;border-color:#67b8a9}
+.workspace-page .suggest-chip span,.workspace-page .suggest-chip:after{color:#007467}
+.workspace-page .composer-box{border-radius:15px;border:1px solid #bccfcc;box-shadow:0 5px 20px #10374109}
+.workspace-page .tabs .tab.active{box-shadow:inset 0 -2px #00786d}
+.workspace-page th{background:#edf5f3;color:#37565a}
+@media(min-width:1150px){
+ body.workspace-page{--workspace-header-height:0px;padding-left:212px}
+ .workspace-page .app-header{position:fixed;inset:0 auto 0 0;width:212px;height:100dvh;padding:28px 16px 18px;display:flex;flex-flow:column nowrap;align-items:stretch;justify-content:flex-start;gap:32px;overflow-y:auto}
+ .workspace-page .brand{padding:0 4px;gap:10px}
+ .workspace-page .workspace-brand strong{font-size:18px}
+ .workspace-page .workspace-brand small{font-size:12px}
+ .workspace-page .nav-links{display:flex;flex-direction:column;align-items:stretch;gap:8px;flex:0 0 auto;overflow:visible}
+ .workspace-page .nav-links a{padding:13px 15px;gap:12px}
+ .workspace-page .user-box{margin-top:auto;flex-direction:column;align-items:stretch;border-top:1px solid #ffffff25;border-radius:0;padding:18px 6px 0}
+ .workspace-page .user-meta{text-align:left}
+ .workspace-page #logout-btn{padding:8px}
+ .workspace-page .page{width:100%;padding:26px 28px}
+ .workspace-page .chat-layout{padding:22px;grid-template-columns:225px minmax(0,1fr)}
+ .workspace-page .ticket-workspace{grid-template-columns:minmax(295px,32%) minmax(0,1fr)}
+}
+@media(max-width:700px){
+ .workspace-page .nav-links a{gap:5px;padding:6px 10px}
+ .workspace-page .nav-links svg{width:16px}
+ .workspace-page .suggest-chip{padding:12px}
+ .workspace-page .suggest-intro{padding:6px 0}
+ .workspace-page .page-head h1{font-size:22px}
+}
