@@ -16,6 +16,7 @@ import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import and_, delete, or_, select
@@ -28,7 +29,7 @@ from app.agent.nodes import AgentRuntime, merge_facts
 from app.config import get_settings
 from app.deps import UserContext
 from app.logging_config import get_logger
-from app.models import ChatMessage, ChatRequest, ChatSession, TicketDraft
+from app.models import utcnow, ChatMessage, ChatRequest, ChatSession, TicketDraft
 from app.services import qa as qa_service
 from app.services.tickets import serialize_draft
 
@@ -190,6 +191,22 @@ async def _load_history(db: AsyncSession, session_id: str) -> list[dict]:
     ]
 
 
+async def _next_message_time(db: AsyncSession, session_id: str) -> datetime:
+    """同一会话连续写入时，避免系统时钟精度不足导致随机 UUID 决定先后。"""
+    latest = await db.scalar(
+        select(ChatMessage.created_at)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(1)
+    )
+    now = utcnow()
+    if latest is None:
+        return now
+    if latest.tzinfo is None:  # SQLite 读取 UTC 时间时不带时区
+        latest = latest.replace(tzinfo=timezone.utc)
+    return max(now, latest + timedelta(microseconds=1))
+
+
 async def _prepare_turn(
     db: AsyncSession,
     user: UserContext,
@@ -205,7 +222,10 @@ async def _prepare_turn(
     session = await get_session(db, user, session_id)
     # 先读历史，再写入本次用户消息，避免模型把当前问题重复当成历史
     history = await _load_history(db, session.id)
-    db.add(ChatMessage(session_id=session.id, role="user", content=content))
+    db.add(ChatMessage(
+        session_id=session.id, role="user", content=content,
+        created_at=await _next_message_time(db, session.id),
+    ))
 
     try:
         context = json.loads(session.context_json or "{}")
@@ -280,6 +300,7 @@ async def _persist_assistant(
     assistant = ChatMessage(
         session_id=session.id,
         role="assistant",
+        created_at=await _next_message_time(db, session.id),
         content=content,
         citations_json=citations or [],
         meta_json=meta or {},
@@ -387,6 +408,7 @@ async def _run_agent_turn(
     meta = {
         "intent": final_state.get("intent"),
         "intent_source": final_state.get("intent_source"),
+        "trace": final_state.get("trace", []),
         "answer_mode": final_state.get("answer_mode"),
         "draft": final_state.get("draft"),
         "ticket": final_state.get("ticket"),
@@ -446,6 +468,7 @@ async def handle_message(
         "tool_ok": final_state.get("tool_ok"),
         "error": final_state.get("error"),
         # 评测与排查需要看到实际检索后端、耗时和降级原因
+        "trace": final_state.get("trace", []),
         "answer_meta": final_state.get("answer_meta") or {},
         "session": serialize_session(session),
     }
@@ -480,6 +503,7 @@ async def stream_message(
         chat_request = await db.get(ChatRequest, (session_id, idempotency_key))
     prepared = await _prepare_turn(db, user, session_id, content, product_version)
     session = prepared.session
+    routing_start = time.perf_counter()
     intent = classify_intent(
         content,
         has_pending_draft=bool(prepared.pending_draft),
@@ -494,6 +518,7 @@ async def stream_message(
         if not facts.get("product_version") and not facts.get("version_unknown"):
             direct_qa = False
 
+    routing_ms = round((time.perf_counter() - routing_start) * 1000, 2)
     yield {
         "type": "start",
         "session_id": session.id,
@@ -510,6 +535,7 @@ async def stream_message(
         partial = False
         error_message = ""
 
+        qa_start = time.perf_counter()
         answer_stream = qa_service.stream_answer(
             db,
             user,
@@ -523,6 +549,10 @@ async def stream_message(
                 if event.get("type") == "token":
                     parts.append(event.get("content") or "")
                 if event.get("type") == "result":
+                    event = {**event, "intent": intent, "intent_source": "rule", "trace": [
+                        {"node": "direct_route", "ms": routing_ms},
+                        {"node": "direct_qa", "ms": round((time.perf_counter() - qa_start) * 1000, 2)},
+                    ]}
                     final_event = event
                 # 模型超时/异常时 qa 层会正常返回 result(partial=True) 而不是抛异常；
                 # 这里必须同步标记，否则会被当成完整回答保存成 complete。
@@ -570,6 +600,8 @@ async def stream_message(
                 "ticket": None,
                 "tool_ok": True,
                 **_answer_meta_from_result(final_event),
+                "intent_source": "rule",
+                "trace": final_event["trace"],
             }
         else:
             reply = _partial_reply(parts)
@@ -637,6 +669,7 @@ async def stream_message(
         "ticket": final_state.get("ticket"),
         "tool_ok": final_state.get("tool_ok"),
         "error": final_state.get("error"),
+        "trace": final_state.get("trace", []),
         "partial": False,
         "streaming": False,
         "buffered": True,

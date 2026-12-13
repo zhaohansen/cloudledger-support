@@ -135,7 +135,7 @@
         "tags": ["口语表达"],
         "username": "customer_a",
         "question": "钱打给员工卡里被银行弹回来了为啥额度还锁着",
-        "expected_body_keywords": ["预算"],
+        "expected_body_keywords": ["预算", "退票", "锁定"],
         "expect_citations": true
       },
       {

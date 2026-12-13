@@ -54,6 +54,11 @@
     .session-item.active .session-del,
     .session-item:focus-within .session-del { opacity: 1; }
     .session-del:hover { background: #fee2e2; color: #dc2626; }
+    .turn-trace { margin: 10px 0; font-size: 13px; color: #475569; }
+    .turn-trace summary { cursor: pointer; color: #245c91; }
+    .turn-trace ol { margin: 8px 0; padding-left: 24px; border-left: 2px solid #bfdbfe; }
+    .turn-trace li { padding: 3px 6px; }
+    .turn-trace time { margin-left: 12px; font-variant-numeric: tabular-nums; }
   </style>
   <link rel="stylesheet" href="/assets/workspace.css?v=1212" />
 </head>
@@ -398,9 +403,32 @@
       "</div>";
     }
 
+    function traceHtml(meta) {
+      const names = {
+        load_context: "加载上下文", classify: "意图识别", answer: "知识问答",
+        handle_issue: "故障处理", handle_human: "转人工处理", confirm: "确认申请",
+        cancel: "取消申请", edit_draft: "修改草稿", clarify: "补充信息",
+        query_tickets: "查询工单", ticket_detail: "工单详情", supplement: "追加说明",
+        smalltalk: "日常对话", direct_route: "规则分流", direct_qa: "问答处理"
+      };
+      if (!Array.isArray(meta.trace) || !meta.trace.length) return "";
+      const path = meta.trace[0].node === "direct_route" ? "直接问答" : "LangGraph";
+      const rows = meta.trace.map(step =>
+        "<li>" + escapeHtml(names[step.node] || step.node) +
+        "<time>" + Number(step.ms).toFixed(2) + " ms</time>" +
+        (step.tools || []).map(tool => "<div>↳ " + escapeHtml(tool.name) +
+          (tool.ok ? " · 成功" : " · 失败") + " · " +
+          Number(tool.ms).toFixed(2) + " ms</div>").join("") + "</li>").join("");
+      const source = meta.intent_source === "model" ? "模型建议" : "规则判定";
+      const status = meta.tool_ok === false ? " · 操作未完成" : "";
+      return '<details class="turn-trace"><summary>执行轨迹 · ' + path + status +
+        "</summary><ol>" + rows + "</ol>" + source + " · " +
+        escapeHtml(meta.intent || "未记录") + "</details>";
+    }
+
     function assistantExtras(message) {
       const meta = message.meta || {};
-      return citationsHtml(message.citations) + draftHtml(meta.draft) + ticketResultHtml(meta.ticket);
+      return traceHtml(meta) + citationsHtml(message.citations) + draftHtml(meta.draft) + ticketResultHtml(meta.ticket);
     }
 
     function metaBadges(meta) {

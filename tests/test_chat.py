@@ -102,10 +102,14 @@ async def test_chat_pagination_and_idempotent_message(client):
     conflict = await client.post(url, headers=headers, json={"content": "谢谢"})
     assert first.status_code == replay.status_code == 200, (first.text, replay.text)
     assert first.json() == replay.json()
+    trace = first.json()["trace"]
+    assert [s["node"] for s in trace] == ["load_context", "classify", "smalltalk"]
+    assert all(set(s) == {"node", "ms"} and s["ms"] >= 0 for s in trace)
     assert conflict.status_code == 409
 
     first_page = (await client.get(url, headers=auth(token), params={"limit": 1})).json()
     assert [message["role"] for message in first_page["items"]] == ["assistant"]
+    assert first_page["items"][0]["meta"]["trace"] == trace
     older_page = (await client.get(
         url, headers=auth(token), params={"limit": 1, "before": first_page["next_before"]}
     )).json()
@@ -142,3 +146,29 @@ async def test_delete_session_owner_only(client):
 
     after = await client.get(f"/api/chat/sessions/{session_id}/messages", headers=auth(token_a))
     assert after.status_code == 404
+
+
+async def test_chat_pagination_with_frozen_clock(client, monkeypatch):
+    from app.services import chat
+
+    instant = chat.utcnow()
+    monkeypatch.setattr(chat, "utcnow", lambda: instant)
+    token = await token_for("customer_a")
+    session_id = await _new_session(client, token)
+    url = f"/api/chat/sessions/{session_id}/messages"
+    for content in ("你好", "谢谢"):
+        response = await client.post(url, headers=auth(token), json={"content": content})
+        assert response.status_code == 200
+    items = (await client.get(url, headers=auth(token), params={"limit": 4})).json()["items"]
+    assert [item["role"] for item in items] == ["user", "assistant"] * 2
+    times = [item["created_at"] for item in items]
+    assert times == sorted(set(times))
+
+
+def test_hash_query_expansion_requires_business_context():
+    from app.services.retrieval import _expand_hash_query
+
+    assert "OCR" in _expand_hash_query("手机扫描发票")
+    assert "银行退票" in _expand_hash_query("转账被退回")
+    for query in ("手机拍照", "车票怎么退回", "预算额度不够"):
+        assert _expand_hash_query(query) == query

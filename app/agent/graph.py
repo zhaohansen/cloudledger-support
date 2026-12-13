@@ -5,12 +5,27 @@
 from __future__ import annotations
 
 from functools import partial
+from time import perf_counter
 
 from langgraph.graph import END, START, StateGraph
 
 from app.agent import nodes
 from app.agent.nodes import AgentRuntime
 from app.agent.state import AgentState
+
+
+def _traced(name, handler, runtime=None):
+    """Only expose node names and elapsed time, never input, model text or ORM objects."""
+    async def run(state: AgentState) -> dict:
+        offset = len(runtime.tool_calls) if runtime else 0
+        start = perf_counter()
+        update = await handler(state)
+        step = {"node": name, "ms": round((perf_counter() - start) * 1000, 2)}
+        if runtime and runtime.tool_calls[offset:]:
+            step["tools"] = runtime.tool_calls[offset:]
+        return {**update, "trace": [*state.get("trace", []), step]}
+
+    return run
 
 
 def route_by_intent(state: AgentState) -> str:
@@ -39,10 +54,10 @@ def build_agent_graph(runtime: AgentRuntime):
     """
     graph = StateGraph(AgentState)
 
-    graph.add_node("load_context", nodes.load_context)
+    graph.add_node("load_context", _traced("load_context", nodes.load_context))
     # 用 partial 注入 runtime；partial 仍会被 LangGraph 识别为协程函数并 await。
     # 不能写成 lambda state: nodes.xxx(runtime, state)，否则返回的是协程对象而不是结果。
-    graph.add_node("classify", partial(nodes.classify, runtime))
+    graph.add_node("classify", _traced("classify", partial(nodes.classify, runtime)))
     actions = {
         "answer": nodes.answer,
         "handle_issue": nodes.handle_issue,
@@ -57,7 +72,7 @@ def build_agent_graph(runtime: AgentRuntime):
         "smalltalk": nodes.smalltalk,
     }
     for name, handler in actions.items():
-        graph.add_node(name, partial(handler, runtime))
+        graph.add_node(name, _traced(name, partial(handler, runtime), runtime))
         graph.add_edge(name, END)
 
     graph.add_edge(START, "load_context")

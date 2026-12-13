@@ -119,6 +119,12 @@ python run.py
 
 ---
 
+### 3.1 查看执行轨迹
+
+在聊天页发送“查询我的工单”，展开回复下方的“执行轨迹”。依次查看加载上下文、意图识别、查询工单和实际调用的 tool_list_tickets。再问“v2.2 报销单保存草稿后为什么预算被冻结？”，观察直接问答路径。重新打开会话或重放同一幂等请求可查看原记录。旧消息没有轨迹。
+
+轨迹只记录步骤、耗时、工具名称及返回状态。节点耗时包含工具耗时，不能相加；流式问答耗时包含事件传输等待。中断且未产生最终结果的请求可能没有完整轨迹。工单卡片直接点击确认走独立 API，不会虚构图节点。
+
 ## 4. 可选：启用 BGE-M3 + Milvus 混合检索
 
 ```powershell
@@ -145,8 +151,12 @@ python run.py
 .\.venv\Scripts\python.exe -m pytest -q --disable-warnings
 ```
 
-- **SQLite 默认回归（2026-11-26 实测）**：共收集 **87 项测试，85 passed，2 skipped**（跳过项为需显式提供 `TEST_POSTGRES_URL` 的 2 项真实 PostgreSQL 并发/迁移测试；此前已在本地 PostgreSQL 15.20 隔离 schema 实测通过）。
+- **SQLite 默认回归（2026-12-13 实测）**：共收集 **95 项测试，93 passed，2 skipped**（跳过项为需显式提供 `TEST_POSTGRES_URL` 的 2 项真实 PostgreSQL 并发/迁移测试；此前已在本地 PostgreSQL 15.20 隔离 schema 实测通过）。
 - 覆盖范围：JWT 即时吊销、跨租户/跨用户越权拦截、否定/疑问确认防误触、`expected_version` 422/409 矩阵、编辑/取消/确认并发竞争、Savepoint 唯一冲突恢复、知识更新删除同步、引用越界剔除及 SSE 中途断流 `partial` 保存。
+
+本次增加固定时钟下的多轮消息顺序测试，以及口语查询的正反例。离线 hash 模式在业务对象与动作同时出现时补充 OCR、银行退票等检索词。R02 和 A04 用于定位问题，40 题为开发回归集，不能据此估算新问题准确率。
+
+**并发确认复现** 运行 python -m pytest -s tests/test_confirm_safety.py::test_confirm_burst。使用隔离 SQLite 与进程内 ASGI 客户端，5 轮各 8 个请求并发确认同一草稿，逐轮验证全部 HTTP 200、只有一次新建、8 个返回编号一致且数据库仅一条记录。2026-12-13 单次本机记录为 40/40，P50 60.28 ms、P95 140.87 ms（最近秩法）。该数据不含网络延迟，不代表线上吞吐。
 
 ### 5.2 四套件评测（40 条独立样本）
 
@@ -158,7 +168,7 @@ python run.py
 .\.venv\Scripts\python.exe scripts/run_eval.py --suite answer --live-llm --allow-paid-llm --output-name evaluation-live-deepseek
 ```
 
-- **离线全套件回归（2026-11-24）**：40/40 通过，其中受控工单工具场景 **12/12**（否定短语零误建单、顺序重复与并发确认零重复工单、旧版本确认 409 拦截）、多租户权限拦截 **6/6**（私有内控制度零跨租户泄露）。
+- **离线全套件回归（2026-12-13，hash + local）**：40/40 通过，其中受控工单工具场景 **12/12**（否定短语零误建单、顺序重复与并发确认零重复工单、旧版本确认 409 拦截）、多租户权限拦截 **6/6**（私有内控制度零跨租户泄露）。
 - **DeepSeek 真实生成与 SSE 流式验证（2026-11-24，`deepseek-chat`）**：验证真实模型问答、多轮指代、无证据拒答、不存在版本 `v9.9` 拦截及真实 `astream` 逐块流式转发，流式样本实测首 Token 延迟（TTFT）`p50 = 233.5 ms`（均值 `356.6 ms`），回答正文违禁短语率 `0/10`。
 - GitHub Actions 工作流（[.github/workflows/checks.yml](.github/workflows/checks.yml)）在每次推送时自动执行 pytest 与工单/权限严格门禁检查。
 

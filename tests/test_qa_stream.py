@@ -128,6 +128,9 @@ async def test_sse_extractive_events_and_done(client):
     assert types[-1] == "done"
 
     result = next(event for event in events if event["type"] == "result")
+    assert [s["node"] for s in result["trace"]] == ["direct_route", "direct_qa"]
+    history = await client.get(f"/api/chat/sessions/{session_id}/messages", headers=auth(token))
+    assert history.json()["items"][-1]["meta"]["trace"] == result["trace"]
     assert result["streaming"] is False, "摘录模式不是逐 token 流式，应明确标注"
     assert result["citations"]
 
@@ -290,3 +293,18 @@ async def test_ticket_supplement_idempotency_key(client):
 
     detail = await client.get(f"/api/tickets/{ticket_id}", headers=auth(token))
     assert detail.json()["description"].count(marker) == 1, "重复补充不能重复追加描述"
+
+
+async def test_buffered_trace_exposes_only_tool_summary(client):
+    token = await token_for("customer_a")
+    session_id = await _new_session(client, token)
+    events = await _collect_events(client, token, session_id, "查询我的工单")
+    result = next(e for e in events if e["type"] == "result")
+    step = result["trace"][-1]
+    assert result["buffered"] and step["node"] == "query_tickets"
+    tool, = step["tools"]
+    assert set(tool) == {"name", "ms", "ok"}
+    assert tool["name"] == "tool_list_tickets" and tool["ok"] and tool["ms"] >= 0
+    events = await _collect_events(client, token, session_id, "你好")
+    trace = next(e["trace"] for e in events if e["type"] == "result")
+    assert all("tools" not in step for step in trace)

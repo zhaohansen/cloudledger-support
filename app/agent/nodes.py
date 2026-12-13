@@ -5,7 +5,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from time import perf_counter
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,6 +57,16 @@ class AgentRuntime:
     user: UserContext
     session_id: str
     request_id: str = "-"
+    tool_calls: list[dict] = field(default_factory=list)
+
+    async def call_tool(self, tool, *args, **kwargs):
+        started = perf_counter()
+        result = await tool(self.db, self.user, *args, **kwargs)
+        self.tool_calls.append({
+            "name": tool.__name__, "ok": result.ok,
+            "ms": round((perf_counter() - started) * 1000, 2),
+        })
+        return result
 
 
 def _labels(ticket: dict) -> str:
@@ -257,9 +268,8 @@ async def confirm(runtime: AgentRuntime, state: AgentState) -> dict:
             "pending_draft": pending,
         }
 
-    result = await tool_service.tool_create_ticket(
-        runtime.db,
-        runtime.user,
+    result = await runtime.call_tool(
+        tool_service.tool_create_ticket,
         pending["id"],
         runtime.request_id,
         expected_version=seen_version,
@@ -304,7 +314,7 @@ async def confirm(runtime: AgentRuntime, state: AgentState) -> dict:
 
 
 async def query_tickets(runtime: AgentRuntime, state: AgentState) -> dict:
-    result = await tool_service.tool_list_tickets(runtime.db, runtime.user, limit=10)
+    result = await runtime.call_tool(tool_service.tool_list_tickets, limit=10)
     if not result.ok:
         return {"reply": f"查询工单失败：{result.error}。", "tool_ok": False}
 
@@ -327,7 +337,7 @@ async def ticket_detail(runtime: AgentRuntime, state: AgentState) -> dict:
     if not ticket_no:
         return {"reply": "请提供要查询的工单号，例如 YZ202601010001。"}
 
-    result = await tool_service.tool_get_ticket(runtime.db, runtime.user, ticket_no)
+    result = await runtime.call_tool(tool_service.tool_get_ticket, ticket_no)
     if not result.ok:
         return {"reply": f"查询工单详情失败：{result.error}。", "tool_ok": False}
 
@@ -361,7 +371,7 @@ async def supplement(runtime: AgentRuntime, state: AgentState) -> dict:
     if len(content.strip()) < 2:
         return {"reply": "请说明要补充的信息内容，例如新的报错提示或已尝试的操作。"}
 
-    result = await tool_service.tool_supplement_ticket(runtime.db, runtime.user, ticket_no, content.strip())
+    result = await runtime.call_tool(tool_service.tool_supplement_ticket, ticket_no, content.strip())
     if not result.ok:
         return {"reply": f"补充工单信息失败：{result.error}。", "tool_ok": False}
     return {

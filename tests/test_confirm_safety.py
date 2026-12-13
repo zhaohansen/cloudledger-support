@@ -290,3 +290,34 @@ async def test_service_level_parallel_confirm_with_separate_sessions():
             select(func.count()).select_from(Ticket).where(Ticket.draft_id == draft["id"])
         )
     assert count == 1
+
+
+async def test_confirm_burst(client):
+    """五轮并发确认，任何请求失败、返回不同工单或重复落库都应失败。"""
+    from math import ceil
+    from time import perf_counter
+
+    headers = auth(await token_for("customer_a2"))
+    elapsed = []
+
+    async def send(payload):
+        start = perf_counter()
+        response = await client.post("/api/tickets/confirm", headers=headers, json=payload)
+        elapsed.append((perf_counter() - start) * 1000)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    for _ in range(5):
+        draft = await _make_draft("customer_a2", "并发回归 " + uuid.uuid4().hex[:8])
+        payload = {"draft_id": draft["id"], "expected_version": draft["version"]}
+        results = await asyncio.gather(*(send(payload) for _ in range(8)))
+        assert len({r["ticket"]["ticket_no"] for r in results}) == 1
+        assert sum(r["already_created"] is False for r in results) == 1
+        async with AsyncSessionLocal() as db:
+            count = await db.scalar(select(func.count()).select_from(Ticket).where(
+                Ticket.draft_id == draft["id"]))
+            assert count == 1
+    elapsed.sort()
+    print(f"ASGI SQLite n={len(elapsed)} concurrency=8 "
+          f"p50={elapsed[ceil(len(elapsed)*.50)-1]:.2f}ms "
+          f"p95={elapsed[ceil(len(elapsed)*.95)-1]:.2f}ms")

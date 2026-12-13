@@ -7,6 +7,7 @@ from typing import Any, TypedDict
 
 
 class AgentState(TypedDict, total=False):
+    trace: list[dict]
     user_message: str
     intent: str
     # intent 来自规则还是模型建议，便于排查误判；写操作不依赖这个字段

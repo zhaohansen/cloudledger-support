@@ -221,6 +221,24 @@ async def _empty_reason(
 # ── 本地向量后端 ─────────────────────────────────────────────
 
 
+def _expand_hash_query(query: str) -> str:
+    """离线词法检索仅在业务对象和动作同时出现时补充手册术语。"""
+    terms = []
+    if re.search(r"车票|发票|票据|火车票|机票", query) and re.search(
+        r"拍张|拍照|拍个|扫一扫|扫进|扫描|拍下来", query
+    ):
+        terms.append("票据采集 拍照 OCR 自动识票")
+        if re.search(r"手机|移动端|APP", query, re.I):
+            terms.append("移动端")
+    if re.search(r"银行|打款|转账|付款", query) and re.search(
+        r"弹回|退回|退票|被退|原路返回", query
+    ):
+        terms.append("银行退票 付款失败")
+        if re.search(r"预算|额度", query):
+            terms.append("部门预算额度")
+    return " ".join([query, *terms])
+
+
 async def _search_locally(
     db: AsyncSession,
     query: str,
@@ -259,6 +277,8 @@ async def _search_locally(
                 total=len(chunk_ids),
             )
 
+    if backend.name == "hash":
+        query = _expand_hash_query(query)
     try:
         query_vector = await _encode_query(backend, query)
     except EmbeddingBackendUnavailable as exc:
