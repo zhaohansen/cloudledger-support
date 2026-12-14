@@ -28,7 +28,7 @@
 | 限制 | 说明 |
 | --- | --- |
 | PostgreSQL 验证范围 | 已在本地 PostgreSQL 15.20 隔离 schema 验证建表迁移、Savepoint 冲突恢复、`ticket_sequences` 原子取号与并发确认竞争；未做连接池极限压测与主从故障切换演练 |
-| SQLite 默认库限制 | 默认 SQLite 便于本地一键演示，但受限于单写锁，多进程生产环境应切换 PostgreSQL |
+| SQLite 测试限制 | SQLite 单写锁与 PostgreSQL 的并发行为不同，事务竞争需在 PostgreSQL 上验证 |
 | 轻量迁移机制 | 使用自研 `schema_migrations` 管理已知版本演进并保留历史数据，复杂生产库演进建议迁移至 Alembic |
 | 外部系统协同 | 仅管理支持工单生命周期，未直连真实税局数字账户专线、企业微信/飞书消息推送或真实银行资金前置机 |
 | 公网安全防护 | 仅面向本地 `127.0.0.1` 演示，未配置 HTTPS、API 速率限制（Rate Limit）、附件病毒扫描与 WAF |

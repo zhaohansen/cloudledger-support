@@ -12,6 +12,24 @@ async def _new_session(client, token: str) -> str:
     return response.json()["id"]
 
 
+async def test_reopen_confirmed_draft_shows_ticket(client):
+    token = await token_for("customer_a")
+    sid = await _new_session(client, token)
+    url = f"/api/chat/sessions/{sid}/messages"
+    response = await client.post(url, headers=auth(token), json={
+        "content": "转人工，v2.2 报销附件上传失败，提示文件过大，已尝试重传",
+    })
+    draft = response.json()["draft"]
+    confirmed = await client.post("/api/tickets/confirm", headers=auth(token), json={
+        "draft_id": draft["id"], "expected_version": draft["version"],
+    })
+    ticket = confirmed.json()["ticket"]
+    for suffix in ("", "?limit=30"):
+        items = (await client.get(url + suffix, headers=auth(token))).json()["items"]
+        assert items[-1]["meta"]["draft"] is None
+        assert items[-1]["meta"]["ticket"]["ticket_no"] == ticket["ticket_no"]
+
+
 async def test_no_evidence_does_not_fabricate(client):
     """14. 资料中没有依据时明确说明，不返回编造引用。"""
     token = await token_for("customer_a")
@@ -129,6 +147,38 @@ async def test_streamed_turn_can_be_replayed_without_duplicate_messages(client):
     assert '"type": "saved"' in first.text and '"type": "saved"' in replay.text
     history = await client.get(f"{base}/messages", headers=auth(token))
     assert [message["role"] for message in history.json()["items"]] == ["user", "assistant"]
+
+
+async def test_stream_key_distinguishes_search_mode(client):
+    token = await token_for("customer_a")
+    sid = await _new_session(client, token)
+    url = f"/api/chat/sessions/{sid}/stream"
+    headers = {**auth(token), "Idempotency-Key": "search-mode"}
+    payload = {"content": "差旅费怎么报销？"}
+    first = await client.post(url, headers=headers, json=payload)
+    assert first.status_code == 200 and '"type": "saved"' in first.text
+    changed = await client.post(url, headers=headers, json={**payload, "use_web_search": True})
+    assert changed.status_code == 409
+
+
+async def test_interrupted_answer_does_not_claim_saved_before_commit(client, monkeypatch):
+    from app.services import chat
+
+    async def broken_stream(*args, **kwargs):
+        yield {"type": "token", "content": "部分内容"}
+        raise RuntimeError("stream interrupted")
+
+    async def fail_save(*args, **kwargs):
+        raise RuntimeError("write failed")
+
+    token = await token_for("customer_a")
+    sid = await _new_session(client, token)
+    monkeypatch.setattr(chat.qa_service, "stream_answer", broken_stream)
+    monkeypatch.setattr(chat, "_persist_assistant", fail_save)
+    response = await client.post(f"/api/chat/sessions/{sid}/stream", headers=auth(token),
+                                 json={"content": "差旅费怎么报销？"})
+    assert "stream_exception" in response.text and "internal_error" in response.text
+    assert "已保存" not in response.text and '"type": "saved"' not in response.text
 
 
 async def test_delete_session_owner_only(client):

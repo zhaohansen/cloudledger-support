@@ -27,8 +27,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # ── 数据库 ────────────────────────────────────────────
-    # 默认 SQLite，开箱即用；配置 DATABASE_URL 可切换 PostgreSQL（本次未实测）。
-    database_url: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'data' / 'app.db').as_posix()}"
+    # 本地开发默认连接 Docker Compose，部署时通过 .env 覆盖。
+    database_url: str = "postgresql+asyncpg://cloudledger:change-me@127.0.0.1:5432/cloudledger"
 
     # ── 认证 ──────────────────────────────────────────────
     # 留空时启动会生成随机密钥存入 data/.jwt_secret，避免把密钥写死在代码里。

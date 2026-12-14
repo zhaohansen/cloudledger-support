@@ -29,7 +29,7 @@ from app.agent.nodes import AgentRuntime, merge_facts
 from app.config import get_settings
 from app.deps import UserContext
 from app.logging_config import get_logger
-from app.models import utcnow, ChatMessage, ChatRequest, ChatSession, TicketDraft
+from app.models import utcnow, ChatMessage, ChatRequest, ChatSession, Ticket, TicketDraft
 from app.services import qa as qa_service
 from app.services.tickets import serialize_draft
 
@@ -92,7 +92,39 @@ async def get_messages(db: AsyncSession, user: UserContext, session_id: str) -> 
             .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
         )
     ).scalars().all()
-    return [serialize_chat_message(m) for m in rows]
+    return await _history_items(db, user, rows)
+
+
+async def _history_items(db, user, rows):
+    items = [serialize_chat_message(m) for m in rows]
+    # 聊天记录保存的是生成时的快照，操作卡片需要反映当前状态。
+    cards = [m for m in items if (m["meta"].get("draft") or {}).get("status") == "draft"]
+    if not cards:
+        return items
+    ids = {m["meta"]["draft"]["id"] for m in cards}
+    result = await db.execute(
+        select(TicketDraft, Ticket).outerjoin(Ticket, and_(
+            Ticket.draft_id == TicketDraft.id, Ticket.tenant_id == user.tenant_id,
+            Ticket.created_by == user.user_id,
+        )).where(TicketDraft.id.in_(ids), TicketDraft.user_id == user.user_id,
+                 TicketDraft.tenant_id == user.tenant_id)
+    )
+    current = {d.id: (d, t) for d, t in result}
+    for item in cards:
+        meta = item["meta"].copy()
+        item["meta"] = meta
+        draft, ticket = current.get(meta["draft"]["id"], (None, None))
+        meta["draft"] = serialize_draft(draft) if draft else None
+        if draft and draft.status == "cancelled":
+            item["content"] = "草稿已取消，未创建工单。"
+        elif draft and draft.status == "confirmed":
+            item["content"] = "草稿已确认，请在工单列表核对创建结果。"
+        if ticket:
+            item["content"] = "这份草稿已提交，无需重复确认。"
+            meta["draft"] = None
+            meta["ticket"] = dict(id=ticket.id, ticket_no=ticket.ticket_no,
+                                  title=ticket.title, status=ticket.status)
+    return items
 
 
 async def get_message_page(
@@ -116,7 +148,7 @@ async def get_message_page(
     rows = list((await db.scalars(query)).all())
     page = rows[:limit]
     return {
-        "items": [serialize_chat_message(message) for message in reversed(page)],
+        "items": await _history_items(db, user, reversed(page)),
         "next_before": page[-1].id if len(rows) > limit else None,
     }
 
@@ -129,13 +161,19 @@ async def claim_chat_request(
     content: str,
     product_version: str | None,
     mode: str,
+    *,
+    use_web_search: bool = False,
 ) -> ChatRequest | None:
     if key is None:
         return None
     await get_session(db, user, session_id)
     if not content.strip():
         raise HTTPException(status_code=422, detail="消息内容不能为空")
-    payload = json.dumps([mode, content.strip(), product_version], ensure_ascii=False)
+    # 保持默认模式与已有请求的指纹一致。
+    fields = [mode, content.strip(), product_version]
+    if use_web_search:
+        fields.append("web_search")
+    payload = json.dumps(fields, ensure_ascii=False)
     fingerprint = hashlib.sha256(payload.encode()).hexdigest()
     request = ChatRequest(session_id=session_id, request_key=key, fingerprint=fingerprint)
     try:
@@ -478,6 +516,66 @@ async def handle_message(
     return response
 
 
+async def _save_qa_turn(
+    db: AsyncSession,
+    prepared: PreparedTurn,
+    facts: dict,
+    intent: str,
+    content: str,
+    chat_request: ChatRequest | None,
+    parts: list[str],
+    final_event: dict | None,
+    error_message: str,
+) -> dict:
+    """提交回答、上下文和幂等回放记录后，才向客户端确认保存。"""
+    session = prepared.session
+    if final_event is not None and not error_message:
+        reply = final_event.get("answer") or "".join(parts)
+        citations = final_event.get("citations") or []
+        meta = {
+            "intent": intent,
+            "stream_status": "complete",
+            "draft": None,
+            "ticket": None,
+            "tool_ok": True,
+            **_answer_meta_from_result(final_event),
+            "intent_source": "rule",
+            "trace": final_event["trace"],
+        }
+    else:
+        reply = _partial_reply(parts)
+        citations = []
+        meta = {
+            "intent": intent,
+            "stream_status": "partial",
+            "answer_mode": "llm_degraded",
+            "draft": None,
+            "ticket": None,
+            "tool_ok": True,
+            "partial": True,
+            "stream_error": error_message,
+        }
+
+    assistant = await _persist_assistant(
+        db, session, content=reply, citations=citations, meta=meta
+    )
+    _write_context(
+        session,
+        prepared.context,
+        facts,
+        keep_pending=True,
+        last_ticket_no=prepared.context.get("last_ticket_no"),
+    )
+    if session.title == "新会话":
+        session.title = content[:30]
+    saved = {"type": "saved", "message_id": assistant.id, "stream_status": meta["stream_status"]}
+    if chat_request is not None:
+        result = {"type": "result", "answer": reply, "citations": citations, **meta}
+        chat_request.result = {"final": result, "saved": saved}
+    await db.commit()
+    return saved
+
+
 async def stream_message(
     db: AsyncSession,
     user: UserContext,
@@ -581,76 +679,30 @@ async def stream_message(
             yield {
                 "type": "error",
                 "code": "stream_exception",
-                "message": "回答生成中断，已保存已生成的部分内容。",
+                "message": "回答生成中断，请稍后重试。",
                 "partial": True,
             }
         finally:
             try:
                 await answer_stream.aclose()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("chat.stream_close_failed", error=type(exc).__name__)
 
-        if final_event is not None and not partial and not error_message:
-            reply = final_event.get("answer") or "".join(parts)
-            citations = final_event.get("citations") or []
-            meta = {
-                "intent": intent,
-                "stream_status": "complete",
-                "draft": None,
-                "ticket": None,
-                "tool_ok": True,
-                **_answer_meta_from_result(final_event),
-                "intent_source": "rule",
-                "trace": final_event["trace"],
-            }
-        else:
-            reply = _partial_reply(parts)
-            citations = []
-            meta = {
-                "intent": intent,
-                "stream_status": "partial",
-                "answer_mode": "llm_degraded",
-                "draft": None,
-                "ticket": None,
-                "tool_ok": True,
-                "partial": True,
-                "stream_error": error_message,
-            }
-
-        assistant = await _persist_assistant(
-            db, session, content=reply, citations=citations, meta=meta
+        saved = await _save_qa_turn(
+            db, prepared, facts, intent, content, chat_request, parts,
+            None if partial else final_event, error_message,
         )
-        _write_context(
-            session,
-            prepared.context,
-            facts,
-            keep_pending=True,
-            last_ticket_no=prepared.context.get("last_ticket_no"),
-        )
-        if session.title == "新会话":
-            session.title = content[:30]
-        if chat_request is not None:
-            result = {"type": "result", "answer": reply, "citations": citations, **meta}
-            chat_request.result = {
-                "final": result,
-                "saved": {"type": "saved", "message_id": assistant.id, "stream_status": meta["stream_status"]},
-            }
-        await db.commit()
 
         logger.info(
             "chat.streamed",
             session_id=session.id,
             user_id=user.user_id,
             intent=intent,
-            status=meta["stream_status"],
+            status=saved["stream_status"],
             request_id=request_id,
             total_ms=round((time.perf_counter() - started) * 1000, 1),
         )
-        yield {
-            "type": "saved",
-            "message_id": assistant.id,
-            "stream_status": meta["stream_status"],
-        }
+        yield saved
         return
 
     # 工单等操作由 LangGraph 执行，完成后发送结果。

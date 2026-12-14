@@ -52,7 +52,8 @@ input,button{font:inherit;border:0;border-radius:9px}input{width:100%;padding:14
     const historyKey = "cloudledger.recentNames";
     const samples = /*LOCAL_SAMPLES*/{};
     const shortcuts = Object.keys(samples).length
-      ? [["customer_a","客户 · 企业会计"],["customer_a2","客户 · 企业出纳"],["customer_b","客户 · 企业财务"],["agent1","客服 · 财务顾问"],["admin","管理员"]] : [];
+      ? [["customer_a","华辰智造 · 会计"],["customer_a2","华辰智造 · 出纳"],["customer_b","星海文化 · 财务"],
+         ["agent1","客服 · 华辰智造"],["agent2","客服 · 星海文化"],["admin","管理员"]] : [];
     let recent = [];
     try {
       const stored = JSON.parse(localStorage.getItem(historyKey));
@@ -63,7 +64,7 @@ input,button{font:inherit;border:0;border-radius:9px}input{width:100%;padding:14
       const names = new Map(shortcuts);
       for (const name of new Set([...recent, ...names.keys()])) {
         const title = names.get(name);
-        chooser.add(new Option((recent.includes(name) ? "最近 · " : "") + (title ? title+"　"+name : name), name));
+        chooser.add(new Option((recent.includes(name) ? "最近 · " : "") + (title || name), name));
       }
       chooser.classList.toggle("hidden", chooser.length === 1);
       el("forget").classList.toggle("hidden", !recent.length);

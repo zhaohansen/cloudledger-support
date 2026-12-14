@@ -1,5 +1,5 @@
 # 运行方式：
-#   1. 复制 .env.example 为 .env（可选，默认 SQLite 可直接运行）
+#   1. docker compose up -d --wait postgres
 #   2. .venv\Scripts\python.exe scripts\init_db.py
 #   3. .venv\Scripts\python.exe scripts\seed_demo.py
 #   4. .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000

@@ -161,6 +161,7 @@ async def login_page(request: Request):
         "customer_a2": DEMO_PASSWORD_CUSTOMER,
         "customer_b": DEMO_PASSWORD_CUSTOMER,
         "agent1": DEMO_PASSWORD_AGENT,
+        "agent2": DEMO_PASSWORD_AGENT,
         "admin": DEMO_PASSWORD_ADMIN,
     }
     page = (FRONTEND_DIR / "login.html").read_text(encoding="utf-8")

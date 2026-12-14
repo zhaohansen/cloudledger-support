@@ -1,5 +1,5 @@
 # app/db.py
-# 数据库连接与会话管理。默认 SQLite，可通过 DATABASE_URL 切换 PostgreSQL。
+# 数据库连接与会话管理。默认 PostgreSQL，隔离测试可使用 SQLite。
 
 from __future__ import annotations
 

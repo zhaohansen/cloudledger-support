@@ -364,13 +364,24 @@
     function ticketResultHtml(ticket, alreadyCreated = false) {
       if (!ticket) return "";
       const detailUrl = ticket.id ? "/tickets?ticket_id=" + encodeURIComponent(ticket.id) : "/tickets";
-      const label = alreadyCreated ? "工单已存在" : "工单已创建";
+      const label = "工单创建完成";
       return '<div class="ticket-result">' +
         '<div>' + label + '：<span class="no">' + escapeHtml(ticket.ticket_no || "") + "</span> " +
         statusBadge(ticket.status || "pending") + "</div>" +
         '<div class="small muted" style="margin-top:4px">' + escapeHtml(ticket.title || "") + "</div>" +
         '<div style="margin-top:8px"><a class="btn secondary sm" href="' + detailUrl + '">查看这张工单</a></div>' +
       "</div>";
+    }
+
+    function finishDraft(id, ticket) {
+      messagesEl.querySelectorAll(".draft-card").forEach(card => {
+        if (card.id !== "draft-" + id) return;
+        const wrap = card.closest(".message");
+        const text = ticket ? "这份草稿已提交，无需重复确认。" : "草稿已取消，未创建工单。";
+        wrap.dataset.rawContent = text;
+        wrap.querySelector(".bubble").textContent = text;
+        card.outerHTML = ticketResultHtml(ticket);
+      });
     }
 
     function draftHtml(draft) {
@@ -649,6 +660,9 @@
               accText = ev.answer || accText;
               finalCitations = ev.citations || finalCitations;
               finalMeta = Object.assign({}, finalMeta, ev);
+              if (ev.draft?.status === "cancelled" || (ev.draft?.id && ev.ticket)) {
+                finishDraft(ev.draft.id, ev.ticket);
+              }
               const stick = isNearBottom();
               bubbleEl.innerHTML = renderMarkdown(accText);
               aiWrap.dataset.rawContent = accText;
@@ -775,9 +789,13 @@
           body: { draft_id: draftId, expected_version: Number(card.dataset.version) },
         });
         const ticket = result && result.ticket ? result.ticket : result;
-        card.outerHTML = ticketResultHtml(ticket, result.already_created);
+        finishDraft(draftId, ticket);
         toast((result.already_created ? "工单已存在：" : "工单创建成功：") + (ticket.ticket_no || ""), "success");
       } catch (err) {
+        if (err.status === 409 && card.isConnected && /已确认或已取消/.test(err.message)) {
+          await loadMessages();
+          return;
+        }
         msg.textContent = err.message + (err.requestId ? "（request_id: " + err.requestId + "）" : "");
         toast(err.message, "error");
       } finally {

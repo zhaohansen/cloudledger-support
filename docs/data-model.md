@@ -1,6 +1,6 @@
 # 数据表、角色权限与状态说明
 
-> 对应代码：[app/models.py](../app/models.py)。数据库默认 SQLite，表名与字段可直接迁移到 PostgreSQL。
+> 对应代码：[app/models.py](../app/models.py)。数据库默认 PostgreSQL 15，隔离测试可用 SQLite。
 
 ## 1. 实体关系
 

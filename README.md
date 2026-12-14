@@ -46,7 +46,7 @@
 | 层级 | 技术选型 |
 | --- | --- |
 | Web 与异步框架 | FastAPI 0.117 + Uvicorn |
-| ORM 与数据库 | SQLAlchemy 2.0 Async + SQLite（`aiosqlite`，默认开箱即用）/ PostgreSQL 15（`asyncpg`） |
+| ORM 与数据库 | SQLAlchemy 2.0 Async + PostgreSQL 15（asyncpg，默认）/ SQLite（隔离测试） |
 | 工作流与工具协议 | LangGraph 1.0（单图状态机、确定性条件路由）+ MCP 只读接入层（JSON-RPC 2.0 `tools/list` / `tools/call` + 联网搜索扩展） |
 | 大模型接入 | `langchain-openai`（OpenAI 兼容协议，支持 DeepSeek API 真流式与 JSON 结构化建议） |
 | 检索与重排 | FlagEmbedding `BGE-M3`、Milvus（`pymilvus` `WeightedRanker`）、可选 `CrossEncoder` 重排、`jieba` |
@@ -78,7 +78,7 @@ cloudledger-support/
 
 ## 3. 快速启动
 
-环境要求：Python 3.11+。
+环境要求：Python 3.11+ 和 Docker Compose，或自备 PostgreSQL。
 
 ```powershell
 cd cloudledger-support
@@ -86,7 +86,10 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 
-# 初始化 SQLite 表结构并导入财税费控演示数据（已有数据默认保留）
+# 首次配置时复制 .env.example 到 .env，已有 .env 请保留并检查 DATABASE_URL。
+# 首次建库前同步修改 POSTGRES_PASSWORD 和连接串中的密码。
+docker compose up -d --wait postgres
+# 初始化 PostgreSQL 并导入演示数据
 python scripts/init_db.py --demo
 
 # 启动服务（若系统已配置 DEEPSEEK_API_KEY 或在 .env 配置 LLM_API_KEY，自动启用大模型流式回答）

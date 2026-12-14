@@ -117,7 +117,8 @@ async def stream_message(
     await chat_service.get_session(db, user, session_id)
     request_id = getattr(request.state, "request_id", None) or request.headers.get("X-Request-ID", "-")
     chat_request = await chat_service.claim_chat_request(
-        db, user, session_id, idempotency_key, req.content, req.product_version, "stream"
+        db, user, session_id, idempotency_key, req.content, req.product_version, "stream",
+        use_web_search=req.use_web_search,
     )
 
     replay_result = chat_request.result if chat_request is not None else None

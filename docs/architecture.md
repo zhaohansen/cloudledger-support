@@ -40,7 +40,7 @@ FastAPI（app/main.py）
         │       answer / handle_issue / handle_human / confirm / cancel /
         │       edit_draft / query_tickets / ticket_detail / supplement / clarify
         │
-        └── SQLAlchemy async → SQLite（默认）/ PostgreSQL（15.20 隔离 schema 真实集成验证）
+        └── SQLAlchemy async → PostgreSQL 15（默认）/ SQLite（隔离测试）
 ```
 
 设计原则：
